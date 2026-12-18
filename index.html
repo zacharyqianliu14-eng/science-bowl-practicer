@@ -151,7 +151,16 @@ button.choice:disabled{opacity:1;color:var(--ink);cursor:default}
 .local-buzz small{display:block;font-family:"Public Sans";font-weight:700;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.9}
 .answer-box{margin-top:18px;background:var(--soft);border:2px solid var(--gold);border-radius:16px;padding:16px}
 .answer-box h3{font-size:19px;margin-bottom:10px}
-.answer-row{display:flex;gap:9px}.answer-row input{flex:1;min-width:0;font-size:19px;font-weight:700}
+.answer-row{display:flex;gap:9px;flex-wrap:wrap;align-items:stretch}
+.answer-row input{flex:1 1 150px;min-width:0;font-size:19px;font-weight:700}
+.mic-btn{flex:0 0 auto;border:2px solid var(--navy);background:var(--navy);color:#fff;border-radius:14px;
+  padding:10px 18px;font-weight:900;font-size:18px;display:flex;align-items:center;gap:9px;min-height:58px}
+.mic-btn svg{width:26px;height:26px;flex:0 0 auto}
+.mic-btn:hover{filter:brightness(1.2)}
+.mic-btn.listening{background:var(--red);border-color:var(--red);animation:micPulse 1s ease-in-out infinite}
+@keyframes micPulse{0%,100%{box-shadow:0 0 0 0 rgba(215,38,61,.45)}50%{box-shadow:0 0 0 13px rgba(215,38,61,0)}}
+.voice-status{margin-top:10px;font-weight:700;color:var(--muted);line-height:1.45}
+.voice-status.listening{color:var(--red)}
 .result-banner{border-radius:16px;padding:18px;margin-top:18px;font-size:18px;line-height:1.55;font-weight:600}
 .result-banner.good{background:rgba(23,138,76,.15);border:2px solid var(--green)}
 .result-banner.bad{background:rgba(215,38,61,.1);border:2px solid var(--red)}
@@ -199,11 +208,11 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
   .buzz-zone{order:5;margin-top:14px}
   .choices{order:6}.answer-box{order:4}
   #resultArea{order:7}#answerArea{order:4}
-  .stage[data-phase="answering"] .choices,.stage[data-phase="confer"] .choices{order:4}
+  .stage[data-phase="answering"] .choices,.stage[data-phase="confer"] .choices{order:5}
   .stage[data-phase="answering"] .buzz-zone,.stage[data-phase="confer"] .buzz-zone{order:7}
   .buzz-btn{width:min(230px,72vw);height:min(230px,72vw)}
 }
-@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}.mic-btn{animation:none!important}}
 </style>
 </head>
 <body>
@@ -223,6 +232,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
         <span class="stat-chip"><b>251</b> past rounds</span>
         <span class="stat-chip">Toss-up <b>4 pts</b> · Bonus <b>10 pts</b></span>
         <span class="stat-chip">Up to <b>5 vs 5</b> + spectators</span>
+        <span class="stat-chip">🎤 <b>Voice answers</b>: say it, type it, or tap it</span>
       </div>
     </div>
   </header>
@@ -301,7 +311,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
     <div class="how">
       <div class="step"><div class="num">1</div><h3>Host creates a room</h3><p>One person taps Create room and gets a big 6-character code to show or read out loud.</p></div>
       <div class="step"><div class="num">2</div><h3>Friends join &amp; sign in</h3><p>Each friend opens this page on their own phone, types their name and the code, and picks Team A or Team B.</p></div>
-      <div class="step"><div class="num">3</div><h3>Everyone buzzes themselves</h3><p>The question is read aloud word by word. First buzz locks everyone else out, interrupt if you dare.</p></div>
+      <div class="step"><div class="num">3</div><h3>Everyone buzzes themselves</h3><p>The question is read aloud word by word. First buzz locks everyone else out, interrupt if you dare. Then answer by tapping, typing, or speaking into the mic.</p></div>
     </div>
 
     <div class="rules-strip">
@@ -911,6 +921,44 @@ function judgeShort(q,submitted){
   }
   return "wrong";
 }
+/* Spoken or typed multiple choice: letter, spoken letter name, or choice text. */
+function mcLetterFrom(value,q){
+  if(!q||!q.choices) return null;
+  var raw=String(value||"").trim(); if(!raw) return null;
+  var s=normalize(raw);
+  s=s.replace(/^(my answer is|answer is|i choose|i pick|choice|option|letter)\s+/,"");
+  var spoken={w:"W","double you":"W","double u":"W",dubya:"W",x:"X",ex:"X",y:"Y",why:"Y",z:"Z",zee:"Z",zed:"Z"};
+  if(spoken[s]) return spoken[s];
+  var m=s.match(/^(double you|double u|dubya|ex|why|zee|zed|w|x|y|z)\b\s*(.*)$/);
+  if(m){
+    var rest=m[2].trim();
+    if(!rest||/^(please|thanks)$/.test(rest)) return spoken[m[1]];
+    var choiceNorm=normalize(q.choices["WXYZ".indexOf(spoken[m[1]])]||"");
+    if(choiceNorm&&(rest===choiceNorm||choiceNorm.indexOf(rest)>=0||rest.indexOf(choiceNorm)>=0)) return spoken[m[1]];
+  }
+  var best=null,bestScore=0;
+  "WXYZ".split("").forEach(function(L,i){
+    var cn=normalize(q.choices[i]||""); if(!cn) return;
+    var score=0;
+    if(s===cn) score=1;
+    else if(s.indexOf(cn)>=0||(s.length>2&&cn.indexOf(s)>=0)) score=0.92;
+    else{
+      var ct=cn.split(" "),st=s.split(" ");
+      var hit=ct.filter(function(w){return st.indexOf(w)>=0;}).length;
+      score=Math.max(editRatio(s,cn),ct.length>1?(hit/ct.length)*0.9:0);
+    }
+    if(score>bestScore){ bestScore=score; best=L; }
+  });
+  if(bestScore>=0.8) return best;
+  var toks=s.split(" ");
+  if(toks.length<=4&&spoken[toks[toks.length-1]]) return spoken[toks[toks.length-1]];
+  return null;
+}
+function parseVoiceAnswer(transcript,current){
+  var t=String(transcript||"").trim();
+  if(current&&current.fmt==="mc") return mcLetterFrom(t,current)||t;
+  return t;
+}
 function submitAnswer(playerId,value){
   if(!G||G.paused) return;
   var p=playerById(playerId); if(!p) return;
@@ -919,7 +967,7 @@ function submitAnswer(playerId,value){
     clearPhaseTimer(); clearBotTimers();
     G.current.submitted=value;
     var q=G.current.q;
-    if(q.fmt==="mc"){ resolveTossup(String(value).toUpperCase()===q.answer,value); return; }
+    if(q.fmt==="mc"){ var letter=mcLetterFrom(value,q); G.current.submitted=letter||value; resolveTossup(letter===q.answer,letter||value); return; }
     var verdict=judgeShort(q,value);
     if(verdict==="near"&&mode==="host"&&playerId!==myId){
       G.phase="judging"; broadcast();
@@ -932,7 +980,7 @@ function submitAnswer(playerId,value){
     clearPhaseTimer(); clearBotTimers();
     G.current.submitted=value;
     var bq=G.current.q;
-    if(bq.fmt==="mc"){ resolveBonus(String(value).toUpperCase()===bq.answer,value); return; }
+    if(bq.fmt==="mc"){ var bletter=mcLetterFrom(value,bq); G.current.submitted=bletter||value; resolveBonus(bletter===bq.answer,bletter||value); return; }
     var bv=judgeShort(bq,value);
     if(bv==="near"&&mode==="host"&&playerId!==myId){
       G.phase="judging"; G.current.judgingBonus=true; broadcast();
@@ -1316,21 +1364,21 @@ function choiceEnabled(){
     return myP&&myP.captain&&myP.team===c.bonusTeam||mode==="local";
   return false;
 }
+var lastAnswerKey="";
 function renderAnswerArea(){
   var c=S.current,myP=me(),area=$("answerArea");
-  var oldInput=$("answerInput"); preservedAnswer=oldInput?oldInput.value:""; preservedFocus=!!(oldInput&&document.activeElement===oldInput);
+  var oldInput=$("answerInput"); preservedFocus=!!(oldInput&&document.activeElement===oldInput);
+  var key=currentAnswerKey();
+  if(key!==lastAnswerKey){ lastAnswerKey=key; preservedAnswer=""; voiceMsg=""; }
+  else if(oldInput) preservedAnswer=oldInput.value;
   if(!c){ area.innerHTML=""; return; }
   if(S.phase==="answering"){
     var buzzer=S.players.filter(function(p){return p.id===c.buzzedBy;})[0];
     if(mode==="local"||c.buzzedBy===myId){
-      if(c.fmt==="mc"){
-        area.innerHTML="<div class='answer-box'><h3>"+esc(buzzer?buzzer.name:"")+" buzzed"+(c.interrupt?", interrupt!":"")+" Tap your answer:</h3></div>";
-      }else{
-        area.innerHTML="<div class='answer-box'><h3>"+esc(buzzer?buzzer.name:"")+" buzzed"+(c.interrupt?", interrupt!":"")+" Type your answer:</h3>"+
-          "<form class='answer-row' id='answerForm'><input type='text' id='answerInput' maxlength='120' placeholder='Your answer' autocomplete='off'>"+
-          "<button class='btn gold' type='submit'>Answer</button></form></div>";
-        wireAnswerForm(c.buzzedBy);
-      }
+      area.innerHTML="<div class='answer-box'><h3>"+esc(buzzer?buzzer.name:"")+" buzzed"+(c.interrupt?", interrupt!":"")+
+        (c.fmt==="mc"?" Tap, type, or say your answer:":" Type or say your answer:")+"</h3>"+
+        answerFormHtml(c.fmt==="mc"?"Say or type W, X, Y, or Z":"Your answer")+"</div>";
+      wireAnswerForm(c.buzzedBy);
     }else{
       area.innerHTML="<div class='answer-box'><h3>🔔 "+esc(buzzer?buzzer.name:"Someone")+" buzzed"+(c.interrupt?" (interrupt)":"")+", locked out!</h3>"+
         "<p style='margin:0;color:var(--muted);font-weight:700'>Waiting for their answer…</p></div>";
@@ -1353,13 +1401,10 @@ function renderAnswerArea(){
   if(S.phase==="confer"||S.phase==="bonusReading"){
     var cap=S.players.filter(function(p){return p.team===c.bonusTeam&&p.captain;})[0];
     var iAmCap=myP&&myP.captain&&myP.team===c.bonusTeam;
-    if((iAmCap||mode==="local")&&c.fmt==="short"){
+    if(iAmCap||mode==="local"){
       area.innerHTML="<div class='answer-box'><h3>"+esc(S.teamNames[c.bonusTeam])+" bonus: confer, then captain answers</h3>"+
-        "<form class='answer-row' id='answerForm'><input type='text' id='answerInput' maxlength='160' placeholder='Captain’s answer' autocomplete='off'>"+
-        "<button class='btn gold' type='submit'>Answer</button></form></div>";
+        answerFormHtml(c.fmt==="mc"?"Say or type W, X, Y, or Z":"Captain’s answer")+"</div>";
       wireAnswerForm(cap?cap.id:myId);
-    }else if(iAmCap||mode==="local"){
-      area.innerHTML="<div class='answer-box'><h3>"+esc(S.teamNames[c.bonusTeam])+" bonus: confer, then captain taps the answer</h3></div>";
     }else if(myP&&myP.team===c.bonusTeam){
       area.innerHTML="<div class='answer-box'><h3>Confer with your team!</h3><p style='margin:0;color:var(--muted);font-weight:700'>Use team chat, only your captain ("+esc(cap?cap.name:"")+") can give the final answer.</p></div>";
     }else{
@@ -1373,11 +1418,15 @@ function wireAnswerForm(playerId){
   var f=$("answerForm"); if(!f) return;
   var input=$("answerInput");
   if(preservedAnswer) input.value=preservedAnswer;
-  if(preservedFocus) setTimeout(function(){ try{input.focus();}catch(e){} },30);
-  else if(document.activeElement!==input&&mode!=="local") setTimeout(function(){ try{input.focus();}catch(e){} },60);
+  var mic=$("micBtn"); if(mic) mic.onclick=function(){ startVoice(playerId); };
+  if(!voiceListening){
+    if(preservedFocus) setTimeout(function(){ try{input.focus();}catch(e){} },30);
+    else if(document.activeElement!==input&&mode!=="local") setTimeout(function(){ try{input.focus();}catch(e){} },60);
+  }
   f.onsubmit=function(ev){
     ev.preventDefault();
     var v=input.value.trim(); if(!v) return;
+    if(S.current&&S.current.fmt==="mc") v=mcLetterFrom(v,S.current)||v;
     sendAnswer(playerId,v);
   };
 }
@@ -1458,6 +1507,7 @@ function sanitizeResultHtml(html){
 }
 function render(state){
   S=state; snapshotAt=Date.now();
+  if(voiceListening&&(S.paused||["answering","confer","bonusReading"].indexOf(S.phase)<0||voiceKey!==currentAnswerKey())) stopVoice();
   if(S.phase==="lobby") renderLobby();
   else if(S.phase==="final") renderFinal();
   else renderGame();
@@ -1489,6 +1539,7 @@ function updateClocks(){
     var remain=Math.max(0,S.phaseEndsIn-elapsed);
     cd.textContent=Math.ceil(remain/1000)+"s";
     cd.style.color=remain<5500?"var(--red)":"var(--muted)";
+    if(voiceListening&&remain<=0&&(S.phase==="answering"||S.phase==="confer")) stopVoice();
   }else cd.textContent="";
 }
 setInterval(updateClocks,250);
@@ -1502,7 +1553,7 @@ function sendIntent(msg){
   else if(msg.type==="chat") addChat(playerById(msg.playerId||myId),msg.text,msg.scope);
   else if(msg.type==="team") setPlayerTeam(playerById(myId),msg.team);
 }
-function sendAnswer(playerId,value){ sendIntent({type:"answer",playerId:playerId,value:value}); }
+function sendAnswer(playerId,value){ stopVoice(); voiceMsg=""; preservedAnswer=""; sendIntent({type:"answer",playerId:playerId,value:value}); }
 function setPlayerTeam(p,team){
   if(!p) return;
   if(team!=="S"&&G.players.filter(function(x){return x.team===team&&x.id!==p.id;}).length>=5){
@@ -1511,6 +1562,105 @@ function setPlayerTeam(p,team){
   }else p.team=team;
   if(p.team==="S") p.captain=false;
   ensureCaptains(); broadcast();
+}
+
+/* ---------------- voice answers ----------------
+   Tap the mic, say the answer, it is judged exactly like a typed
+   or tapped answer. Interim words show live in the answer box.
+   If the browser has no speech recognition, or the mic is blocked,
+   a plain message says so and typing/tapping keep working.     */
+var voiceRec=null, voiceListening=false, voiceMsg="", voiceKey="", voicePlayerId=null;
+var MIC_SVG="<svg viewBox='0 0 24 24' aria-hidden='true'><path fill='currentColor' d='M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z'/></svg>";
+function speechRecCtor(){ return window.SpeechRecognition||window.webkitSpeechRecognition||null; }
+function currentAnswerKey(){
+  if(!S||!S.current) return "";
+  var c=S.current;
+  return S.matchNo+"|"+S.qIndex+"|"+c.kind+"|"+(c.buzzedBy||c.bonusTeam||"");
+}
+function answerFormHtml(placeholder){
+  var status=voiceMsg||(voiceListening?"Listening... say your answer now.":
+    (!speechRecCtor()?"Voice answers are not available in this browser. Typing and tapping still work.":
+     "Tap Voice and say your answer, or type it."));
+  return "<form class='answer-row' id='answerForm'>"+
+    "<button type='button' class='mic-btn"+(voiceListening?" listening":"")+"' id='micBtn' aria-pressed='"+voiceListening+"' "+
+    "aria-label='"+(voiceListening?"Stop listening":"Answer by voice")+"'>"+MIC_SVG+
+    "<span>"+(voiceListening?"Listening...":"Voice")+"</span></button>"+
+    "<input type='text' id='answerInput' maxlength='160' placeholder='"+placeholder+"' autocomplete='off'>"+
+    "<button class='btn gold' type='submit'>Answer</button></form>"+
+    "<div class='voice-status"+(voiceListening?" listening":"")+"' id='voiceStatus' aria-live='polite'>"+esc(status)+"</div>";
+}
+function refreshVoiceUi(){
+  var mic=$("micBtn"), st=$("voiceStatus");
+  if(mic){
+    mic.classList.toggle("listening",voiceListening);
+    mic.setAttribute("aria-pressed",String(voiceListening));
+    mic.setAttribute("aria-label",voiceListening?"Stop listening":"Answer by voice");
+    mic.innerHTML=MIC_SVG+"<span>"+(voiceListening?"Listening...":"Voice")+"</span>";
+  }
+  if(st){
+    st.classList.toggle("listening",voiceListening);
+    st.textContent=voiceMsg||(voiceListening?"Listening... say your answer now.":
+      (!speechRecCtor()?"Voice answers are not available in this browser. Typing and tapping still work.":
+       "Tap Voice and say your answer, or type it."));
+  }
+}
+function setVoiceMsg(msg){ voiceMsg=msg||""; refreshVoiceUi(); }
+function stopVoice(){
+  var rec=voiceRec; voiceRec=null; voiceListening=false;
+  if(rec){ try{ rec.abort(); }catch(e){ try{ rec.stop(); }catch(e2){} } }
+  refreshVoiceUi();
+}
+function startVoice(playerId){
+  unlockAudio();
+  if(voiceListening){ stopVoice(); setVoiceMsg("Voice stopped. Tap Voice to try again, or type your answer."); return; }
+  var Ctor=speechRecCtor();
+  if(!Ctor){ setVoiceMsg("Voice answers are not available in this browser. Type or tap your answer instead."); return; }
+  /* do not let the mic hear the read-aloud voice; keep only the
+     words already revealed visible, same as typing or tapping */
+  stopReveal(true);
+  var rec;
+  try{ rec=new Ctor(); }
+  catch(e){ setVoiceMsg("Voice answers could not start here. Type or tap your answer instead."); return; }
+  voiceRec=rec; voicePlayerId=playerId; voiceKey=currentAnswerKey(); voiceMsg="";
+  rec.lang="en-US"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=3;
+  rec.onresult=function(ev){
+    if(voiceRec!==rec) return;
+    var interim="", finalAlts=null;
+    for(var i=ev.resultIndex;i<ev.results.length;i++){
+      var r=ev.results[i];
+      if(r.isFinal){ finalAlts=[]; for(var j=0;j<r.length;j++) finalAlts.push(r[j].transcript); }
+      else interim+=r[0].transcript;
+    }
+    var heard=(finalAlts?finalAlts[0]:interim).trim();
+    var input=$("answerInput");
+    if(input&&heard){ input.value=heard; preservedAnswer=heard; }
+    if(!finalAlts) return;
+    var chosen=finalAlts[0];
+    if(S&&S.current&&S.current.fmt==="mc"){
+      for(var k=0;k<finalAlts.length;k++){ if(mcLetterFrom(finalAlts[k],S.current)){ chosen=finalAlts[k]; break; } }
+    }
+    var parsed=parseVoiceAnswer(chosen,S?S.current:null);
+    var stillMine=voiceKey===currentAnswerKey()&&S&&
+      ["answering","confer","bonusReading"].indexOf(S.phase)>=0;
+    voiceRec=null; voiceListening=false;
+    if(parsed&&stillMine){ preservedAnswer=""; sendAnswer(playerId,parsed); }
+    else if(stillMine) setVoiceMsg("I did not hear an answer. Tap Voice and try again, or type it.");
+    else refreshVoiceUi();
+  };
+  rec.onerror=function(ev){
+    if(voiceRec!==rec) return;
+    voiceRec=null; voiceListening=false;
+    var err=ev&&ev.error;
+    if(err==="not-allowed"||err==="service-not-allowed")
+      setVoiceMsg("Microphone access was blocked. Allow the mic in your browser settings, or type and tap your answer instead.");
+    else if(err==="no-speech")
+      setVoiceMsg("I did not hear anything. Tap Voice and try again, or type your answer.");
+    else if(err==="aborted") refreshVoiceUi();
+    else setVoiceMsg("Voice answering hit a problem. Type or tap your answer instead.");
+  };
+  rec.onend=function(){ if(voiceRec===rec){ voiceRec=null; voiceListening=false; refreshVoiceUi(); } };
+  try{ rec.start(); voiceListening=true; refreshVoiceUi(); }
+  catch(e){ voiceRec=null; voiceListening=false; setVoiceMsg("Voice answers could not start here. Type or tap your answer instead."); }
 }
 
 /* ---------------- rooms (relay brokers + peer-to-peer) ----------------
@@ -2345,6 +2495,8 @@ function init(){
   if(window.speechSynthesis) speechSynthesis.getVoices();
   setTimeout(function(){ loadData().catch(function(){}); },1200);
   window.SBP={state:function(){return S;},game:function(){return G;},mode:function(){return mode;},
+    voiceParse:parseVoiceAnswer,mcLetter:mcLetterFrom,judge:judgeShort,
+    voiceListening:function(){return voiceListening;},startVoice:startVoice,stopVoice:stopVoice,
     net:function(){return net?{role:net.role,opened:net.opened,up:net.upCount,code:net.code}:null;}};
 }
 document.addEventListener("DOMContentLoaded",init);
