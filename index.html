@@ -78,6 +78,15 @@ select,input[type=text]{padding:11px 12px;border:2px solid var(--line);border-ra
 .rules-strip b{color:var(--gold2)}
 footer{color:var(--muted);font-size:14px;line-height:1.6;margin-top:26px}
 footer a{color:var(--teal);font-weight:700}
+.mode-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+@media(max-width:560px){.mode-choices{grid-template-columns:1fr}}
+.mode-choice{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--line);border-radius:14px;padding:13px 14px;cursor:pointer;background:var(--card)}
+.mode-choice input{width:22px;height:22px;flex:0 0 auto;margin-top:2px;accent-color:var(--teal)}
+.mode-choice strong{display:block;font-family:Archivo,sans-serif;font-size:17px;line-height:1.25}
+.mode-choice span{display:block;color:var(--muted);font-weight:600;font-size:14px;line-height:1.45;margin-top:4px}
+.mode-choice:has(input:checked){border-color:var(--teal);background:var(--soft);box-shadow:0 0 0 2px var(--teal) inset}
+.mode-choice:focus-within{outline:3px solid var(--gold2);outline-offset:2px}
+.team-note{margin:10px 0 0;color:var(--muted);font-weight:700;font-size:14px;line-height:1.5}
 .local-rows{display:flex;flex-direction:column;gap:8px}
 .local-row{display:flex;gap:8px}.local-row input{flex:1;min-width:0}
 /* ---------- lobby ---------- */
@@ -90,7 +99,8 @@ footer a{color:var(--teal);font-weight:700}
 .team-col{background:var(--card);border:1px solid var(--line);border-top:8px solid var(--teal);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
 .team-col.b{border-top-color:var(--red)}
 .team-col h3{font-size:20px;display:flex;justify-content:space-between;align-items:center;gap:8px}
-.team-col h3 input{font-family:Archivo;font-weight:800;font-size:19px;border:0;background:transparent;color:var(--ink);width:100%;min-width:0;padding:4px}
+.team-col h3 input{font-family:Archivo;font-weight:800;font-size:19px;border:2px dashed var(--line);border-radius:10px;background:var(--soft);color:var(--ink);width:100%;min-width:0;padding:6px 10px;min-height:44px}
+.team-col h3 input:focus{outline:3px solid var(--gold2);border-color:var(--gold)}
 .player-row{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:12px;background:var(--soft);margin-top:9px;font-weight:700;flex-wrap:wrap}
 .player-row .who{flex:1;min-width:90px}
 .pill{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:var(--navy);color:#fff;border-radius:999px;padding:3px 9px}
@@ -324,7 +334,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
       <div class="name-row">
         <div>
           <label for="myName">Your name</label><br>
-          <input id="myName" type="text" maxlength="24" placeholder="e.g. Zachary" autocomplete="name">
+          <input id="myName" type="text" maxlength="24" placeholder="e.g. Greg" autocomplete="name">
         </div>
         <p style="margin:0;color:var(--muted);font-weight:600;max-width:420px">Just a name your team will recognize. Your mic choice, stats, and practice set save on this device under this name, separate from everyone else.</p>
       </div>
@@ -369,12 +379,19 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
         <div class="kicker">Play with friends</div>
         <h2>Create a room</h2>
         <p>You host the match and get a short room code. Friends open this page on their own devices, enter the code, and get their own buzz button. Team up together against the bots, or split into two friend teams.</p>
-        <label style="font-weight:800">Match type
-          <select id="hostMode" style="width:100%;margin-top:6px">
-            <option value="coop" selected>Play with friends vs Bots: same team, co-op</option>
-            <option value="versus">Friends vs Friends: two teams</option>
-          </select>
-        </label>
+        <div>
+          <div style="font-weight:800" id="hostModeLbl">Match type: pick how you want to play</div>
+          <div class="mode-choices" role="radiogroup" aria-labelledby="hostModeLbl">
+            <label class="mode-choice">
+              <input type="radio" name="hostMode" value="coop" checked>
+              <span style="margin:0;color:inherit"><strong>Co-op vs Bots</strong><span>You and your friends all play on Team A together against the bot team on Team B.</span></span>
+            </label>
+            <label class="mode-choice">
+              <input type="radio" name="hostMode" value="versus">
+              <span style="margin:0;color:inherit"><strong>Friends vs Friends</strong><span>Go against your friends: split into Team A and Team B, no bots, and everyone picks their own team.</span></span>
+            </label>
+          </div>
+        </div>
         <label style="font-weight:800" id="hostDiffWrap">Bot team strength
           <select id="hostDiff" style="width:100%;margin-top:6px">
             <option value="rookie">Rookie JV: gentle</option>
@@ -385,6 +402,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
         <label style="font-weight:800">Your team
           <select id="hostTeam" style="width:100%;margin-top:6px"><option value="A">Team A</option><option value="B">Team B</option><option value="S">Spectator / moderator</option></select>
         </label>
+        <p class="team-note" id="hostTeamNote" style="flex:none">You and your friends are Team A. Team B is the bots, so nobody can be moved there.</p>
         <button class="btn gold" id="createBtn">Create room</button>
         <div class="conn-status" id="createStatus" aria-live="polite"></div>
       </section>
@@ -397,6 +415,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
         <label style="font-weight:800">Your team
           <select id="joinTeam" style="width:100%;margin-top:6px"><option value="A">Team A</option><option value="B">Team B</option><option value="S">Spectator (watch only)</option></select>
         </label>
+        <p class="team-note" style="flex:none">In Friends vs Friends, pick Team A or Team B, whichever side you want. In a co-op room vs bots, you land on Team A with your friends, because Team B is the bots.</p>
         <button class="btn teal" id="joinBtn">Join room</button>
         <div class="conn-status" id="joinStatus" aria-live="polite"></div>
       </section>
@@ -507,7 +526,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
 
     <div class="how">
       <div class="step"><div class="num">1</div><h3>Host creates a room</h3><p>One person taps Create room and gets a big 6-character code to show or read out loud.</p></div>
-      <div class="step"><div class="num">2</div><h3>Friends join &amp; sign in</h3><p>Each friend opens this page on their own phone, types their name and the code, and picks Team A or Team B.</p></div>
+      <div class="step"><div class="num">2</div><h3>Friends join &amp; sign in</h3><p>Each friend opens this page on their own phone, types their name and the code. In Friends vs Friends they pick Team A or Team B. In co-op vs bots everyone lands on Team A together.</p></div>
       <div class="step"><div class="num">3</div><h3>Everyone buzzes themselves</h3><p>The question is read aloud word by word. First buzz locks everyone else out, interrupt if you dare. Then answer by tapping, typing, or speaking into the mic.</p></div>
     </div>
 
@@ -515,7 +534,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
       <section class="card">
         <div class="kicker">Group tab</div>
         <h2>Room codes</h2>
-        <p>The host creates a room and gets a 6-character code. Friends type their name, enter the code, and pick a team. In co-op, friends land on the host's team automatically and you all play together against the bots. In Friends vs Friends, you split into two teams.</p>
+        <p>The host creates a room, picks Co-op vs Bots or Friends vs Friends, and gets a 6-character code. Friends type their name and enter the code. In co-op, everyone lands on Team A automatically and you all play together against the bots on Team B, and nobody can be moved to Team B. In Friends vs Friends, there are no bots and everyone picks Team A or Team B freely, so you can go against your friends. In the lobby, the host can tap a team name to rename either team, and everyone in the room sees the new name on the scoreboard and the final screen.</p>
       </section>
       <section class="card">
         <div class="kicker">Answering</div>
@@ -557,6 +576,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
       <button class="btn ghost small" id="leaveLobbyBtn">Leave room</button>
     </div>
     <div id="lobbyBanner" class="banner" role="status" aria-live="polite"></div>
+    <p class="team-note" id="renameHint" style="margin:0 0 10px">Tap a team name to rename that team.</p>
     <div class="teams">
       <section class="team-col" id="teamColA"></section>
       <section class="team-col b" id="teamColB"></section>
@@ -2061,6 +2081,21 @@ function newGame(){
     phaseEndsAt:0, phaseTimer:null, botTimers:[], clockTimer:null, lastTick:0, outcomeSeq:0, lastOutcome:null };
 }
 function playerById(id){ return G.players.filter(function(p){return p.id===id;})[0]||null; }
+/* Co-op rule: Team B is the bots. Humans are always Team A (or
+   spectating), bots are always Team B. Runs on every broadcast so
+   join, reconnect, team switch, host swap, and rematch all obey it.
+   Friends vs Friends and same-device keep free team choice. */
+function enforceCoopTeams(){
+  if(!G||!G.coop) return;
+  G.players.forEach(function(p){
+    if(p.isBot){ if(p.team!=="B") p.team="B"; }
+    else if(p.team==="B"){
+      var aCount=G.players.filter(function(x){return x.team==="A";}).length;
+      p.team=aCount<5?"A":"S";
+      if(p.team==="S") p.captain=false;
+    }
+  });
+}
 function captainOf(team){ return G.players.filter(function(p){return p.team===team&&p.captain;})[0]||null; }
 function ensureCaptains(){
   ["A","B"].forEach(function(t){
@@ -2100,6 +2135,7 @@ function snapshotFor(viewer){
     phaseEndsIn:G.phaseEndsAt?Math.max(0,G.phaseEndsAt-Date.now()):0, roomCode:roomCode, mode:mode, lastOutcome:G.lastOutcome||null };
 }
 function broadcast(){
+  enforceCoopTeams();
   ensureCaptains();
   if(mode==="host"&&net){
     Object.keys(net.links).forEach(function(pid){
@@ -2123,6 +2159,7 @@ function buildQueue(){
   return pairs.slice(0,G.settings.count);
 }
 function startMatch(){
+  enforceCoopTeams(); /* rematch keeps the same rule: co-op humans on A, bots on B */
   clearPhaseTimer(); clearBotTimers();
   G.queue=buildQueue(); G.qIndex=0; G.half=1; G.halftimeDone=false;
   G.halfAt=Math.ceil(G.queue.length/2);
@@ -2547,30 +2584,42 @@ function playerPills(p){
 function manageButtons(p){
   if(mode!=="host"||p.isHost) return "";
   return "<span style='display:flex;gap:5px;flex-wrap:wrap'>"+
-    "<button class='mini' data-act='swap' data-id='"+p.id+"'>Swap team</button>"+
+    (S&&S.coop?"":"<button class='mini' data-act='swap' data-id='"+p.id+"'>Swap team</button>")+
     (p.team!=="S"?"<button class='mini' data-act='captain' data-id='"+p.id+"'>Make captain</button>":"")+
     "<button class='mini' data-act='kick' data-id='"+p.id+"'>Remove</button></span>";
 }
 function renderLobby(){
+  /* keep a half-typed team rename alive across lobby re-renders */
+  var ae=document.activeElement, focusTeam=null, focusVal=null, focusSel=null;
+  if(ae&&ae.hasAttribute&&ae.hasAttribute("data-teamname")){
+    focusTeam=ae.getAttribute("data-teamname"); focusVal=ae.value;
+    try{ focusSel=ae.selectionStart; }catch(e){}
+  }
   showScreen("lobby");
   renderLobbyMicPref();
   $("roomCodeBig").textContent=roomCode||"------";
   $("lobbyLbl").textContent=mode==="solo"?"Solo match vs bot teams":
     mode==="local"?"Same-device match: everyone on this screen":"Room code: friends enter this to join";
-  $("joinHint").textContent=mode==="host"?(S.coop?"Co-op vs bots! Friends open this page on their own phone, tablet, or computer, type their name, and enter this code, they land on your team automatically. Adding ?room="+roomCode+" to the page address fills the code in for them."
-    :"Friends open this page on their own phone, tablet, or computer, type their name, and enter this code. Adding ?room="+roomCode+" to the page address fills the code in for them."):
-    mode==="peer"?"You're in! Pick your team below. The host starts the match when everyone's ready.":
+  $("joinHint").textContent=mode==="host"?(S.coop?"Co-op vs bots! Friends open this page on their own phone, tablet, or computer, type their name, and enter this code. They land on Team A with you automatically, because Team B is the bots. Adding ?room="+roomCode+" to the page address fills the code in for them."
+    :"Friends vs Friends! Friends open this page on their own phone, tablet, or computer, type their name, and enter this code, then pick Team A or Team B. Adding ?room="+roomCode+" to the page address fills the code in for them."):
+    mode==="peer"?(S.coop?"You're in! You are on Team A with your friends, because Team B is the bots. The host starts the match when everyone's ready."
+    :"You're in! This is Friends vs Friends, so pick Team A or Team B below. The host starts the match when everyone's ready."):
     "Check the teams and settings, then start the match.";
   $("copyCodeBtn").classList.toggle("hidden",mode!=="host");
+  $("renameHint").textContent=mode==="peer"
+    ?"The host can rename the teams. New names show up here, on the scoreboard, and on the final screen for everyone."
+    :"Tap a team name to rename that team. The new name shows on the scoreboard, the bonus, and the final screen, and everyone in the room sees it.";
   ["A","B"].forEach(function(t){
     var members=S.players.filter(function(p){return p.team===t;});
     var html="<h3>"+(mode==="host"||mode==="solo"||mode==="local"
-      ?"<input data-teamname='"+t+"' maxlength='26' value='"+esc(S.teamNames[t])+"' aria-label='Team name'>"
+      ?"<input data-teamname='"+t+"' maxlength='26' value='"+esc(S.teamNames[t])+"' aria-label='Rename Team "+t+"' title='Tap to rename this team'>"
       :"<span>"+esc(S.teamNames[t])+"</span>")+"<span class='pill'>"+members.length+"/5</span></h3>";
     if(!members.length) html+="<p style='color:var(--muted);font-weight:600'>No players yet, waiting for friends to join…</p>";
     members.forEach(function(p){
       html+="<div class='player-row'><span class='who'>"+esc(p.name)+"</span>"+playerPills(p)+manageButtons(p)+"</div>";
     });
+    if(t==="B"&&(S.coop||mode==="solo"))
+      html+="<p class='team-note'>Team B is the bots, so no person can be moved here.</p>";
     var myP=me();
     if((mode==="host"||mode==="peer")&&myP&&myP.team!==t&&!(S.coop&&t==="B"))
       html+="<button class='btn ghost small' style='margin-top:12px' data-act='jointeam' data-team='"+t+"'>Join "+esc(S.teamNames[t])+"</button>";
@@ -2584,6 +2633,11 @@ function renderLobby(){
   if((mode==="host"||mode==="peer")&&myP2&&myP2.team!=="S")
     sh+="<button class='btn ghost small' style='margin-top:12px' data-act='jointeam' data-team='S'>Spectate instead</button>";
   $("spectatorPanel").innerHTML=sh;
+  if(focusTeam){
+    var inp=document.querySelector("[data-teamname='"+focusTeam+"']");
+    if(inp){ inp.value=focusVal; inp.focus();
+      try{ if(focusSel!=null) inp.setSelectionRange(focusSel,focusSel); }catch(e){} }
+  }
   /* settings */
   var canEdit=(mode!=="peer");
   ["setPacket","setCount","setMinutes","setRate","setVoice","setDifficulty"].forEach(function(id){ $(id).disabled=!canEdit; });
@@ -2977,8 +3031,20 @@ function sendAnswer(playerId,value){
   stopVoice(); voiceMsg=""; preservedAnswer="";
   sendIntent({type:"answer",playerId:playerId,value:value});
 }
+function renameTeam(side,value){
+  if(!G||mode==="peer"||["A","B"].indexOf(side)<0) return false;
+  if(!guardTextFor(myName||activeName(),value,"teamname")) return false;
+  G.teamNames[side]=String(value||"").trim().slice(0,26)||("Team "+side);
+  broadcast(); /* snapshot carries teamNames, so everyone in the room sees the rename */
+  return true;
+}
 function setPlayerTeam(p,team){
-  if(!p) return;
+  if(!p||["A","B","S"].indexOf(team)<0) return;
+  if(mode==="solo") return; /* solo teams are fixed: you on Team A, bot team on Team B */
+  if(G.coop){
+    if(p.isBot) team="B"; /* bots stay on Team B */
+    else if(team==="B"){ team="A"; glog("Team B is the bots in co-op, so "+p.name+" stays on Team A with everyone else."); }
+  }
   if(team!=="S"&&G.players.filter(function(x){return x.team===team&&x.id!==p.id;}).length>=5){
     glog(p.name+" tried to join "+G.teamNames[team]+" but it's full (5 max), spectating.");
     p.team="S";
@@ -3319,8 +3385,9 @@ function bannerRetry(id,msg,retryFn){
   row.appendChild(r); row.appendChild(s); el.appendChild(row);
   try{ el.scrollIntoView({behavior:"smooth",block:"center"}); }catch(e){}
 }
+function hostModeValue(){ var r=document.querySelector("input[name=hostMode]:checked"); return r?r.value:"coop"; }
 function createBtnLabel(){
-  return $("hostMode").value==="coop"?"Create co-op room vs Bots":"Create room";
+  return hostModeValue()==="coop"?"Create co-op room vs Bots":"Create Friends vs Friends room";
 }
 
 /* ---- minimal MQTT 3.1.1 client over WebSocket (QoS 0) ----
@@ -3473,13 +3540,12 @@ function createRoom(){
   roomCode=genCode(); mode="host"; G=newGame();
   net=newNet("host",roomCode);
   var myNet=net;
-  var coop=$("hostMode").value==="coop";
+  var coop=hostModeValue()==="coop";
   G.coop=coop;
   var host=newPlayer(myName,coop?"A":$("hostTeam").value,{isHost:true});
   myId=host.id; G.players.push(host);
   if(coop){
     G.settings.difficulty=$("hostDiff").value;
-    G.teamNames={A:"Our Team",B:"Bot Team"};
     ["Nova","Quinn","Rex"].forEach(function(n){ G.players.push(newPlayer(n,"B",{isBot:true})); });
   }
   ensureCaptains();
@@ -3612,6 +3678,7 @@ function handleRoomMessage(myNet,link,msg){
       if(team!=="S"&&G.players.filter(function(x){return x.team===team;}).length>=5) team="S";
       p=newPlayer(name,team); G.players.push(p);
     }
+    enforceCoopTeams(); /* reconnecting friends land back on Team A in co-op, never Team B */
     var alreadyIn=p.connected&&myNet.byCid[cid]===p.id;
     if(p.muted&&profileKeyOf(name)!==profileKeyOf(p.name)) name=p.name;
     p.connected=true;
@@ -3864,7 +3931,6 @@ function startSolo(){
     btn.disabled=false; btn.textContent="Play solo";
     mode="solo"; roomCode="SOLO"; G=newGame();
     G.settings.difficulty=$("soloDiff").value;
-    G.teamNames={A:"Your Team",B:"Bot Team"};
     var you=newPlayer(myName,"A"); myId=you.id;
     G.players=[you,
       newPlayer("Maya","A",{isBot:true}),newPlayer("Leo","A",{isBot:true}),
@@ -3930,12 +3996,16 @@ function init(){
       banner("homeBanner","Room "+rc+" is filled in, type your name, pick a team, and tap Join room.","info"); }
   }catch(e){}
   function syncHostMode(){
-    var coop=$("hostMode").value==="coop";
+    var coop=hostModeValue()==="coop";
     $("hostDiffWrap").style.display=coop?"":"none";
     $("hostTeam").closest("label").style.display=coop?"none":"";
-    $("createBtn").textContent=coop?"Create co-op room vs Bots":"Create room";
+    $("hostTeamNote").textContent=coop
+      ?"You and your friends are Team A. Team B is the bots, so nobody can be moved there."
+      :"Pick your side. Friends who join can pick Team A or Team B too, and teams can be swapped in the lobby.";
+    $("createBtn").textContent=coop?"Create co-op room vs Bots":"Create Friends vs Friends room";
   }
-  $("hostMode").addEventListener("change",syncHostMode); syncHostMode();
+  document.querySelectorAll("input[name=hostMode]").forEach(function(r){ r.addEventListener("change",syncHostMode); });
+  syncHostMode();
   $("createBtn").onclick=function(){ unlockAudio(); if(requireName()) createRoom(); };
   $("joinBtn").onclick=function(){ unlockAudio(); if(requireName()) joinRoom(); };
   $("soloBtn").onclick=function(){ unlockAudio(); if(requireName()) startSolo(); };
@@ -4054,12 +4124,8 @@ function init(){
   });
   document.addEventListener("change",function(e){
     if(e.target.hasAttribute&&e.target.hasAttribute("data-teamname")&&G&&mode!=="peer"){
-      if(!guardTextFor(myName||activeName(),e.target.value,"teamname")){
+      if(!renameTeam(e.target.getAttribute("data-teamname"),e.target.value))
         e.target.value=G.teamNames[e.target.getAttribute("data-teamname")];
-        return;
-      }
-      G.teamNames[e.target.getAttribute("data-teamname")]=e.target.value.trim()||("Team "+e.target.getAttribute("data-teamname"));
-      broadcast();
     }
   });
   document.querySelectorAll("[data-chat-form]").forEach(function(form){
@@ -4089,6 +4155,7 @@ function init(){
     micState:function(){return micPermissionState;},micGranted:function(){return micGrantedThisSession;},
     requestMic:requestMicPermission,enableMic:enableMicFromTap,refreshMic:refreshMicPermissionState,
     selectHomeTab:selectHomeTab,homeTab:function(){return activeHomeTab;},
+    setPlayerTeam:setPlayerTeam,renameTeam:renameTeam,hostModeValue:hostModeValue,
     net:function(){return net?{role:net.role,opened:net.opened,up:net.upCount,code:net.code}:null;}};
 }
 document.addEventListener("DOMContentLoaded",init);
