@@ -176,6 +176,8 @@ button.choice:disabled{opacity:1;color:var(--ink);cursor:default}
 .mic-help li{margin:4px 0}
 .mic-help p{margin:8px 0 0}
 .mic-retry{margin-top:12px;width:100%;font-size:18px}
+.mic-external{display:block;margin-top:12px;text-align:center;text-decoration:none;font-size:18px;box-sizing:border-box}
+.mic-url{font-weight:900;overflow-wrap:anywhere}
 .mic-enable-row{margin-top:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .modal-card ol{line-height:1.6;color:var(--muted);font-weight:600;margin:0 0 8px;padding-left:22px}
 .result-banner{border-radius:16px;padding:18px;margin-top:18px;font-size:18px;line-height:1.55;font-weight:600}
@@ -354,8 +356,8 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
           </div>
           <p id="micPrefNote">The first time you answer, we will ask if you would like to use your mic. You can change this anytime.</p>
           <div class="mic-enable-row">
-            <button type="button" class="btn gold small" id="micEnableBtn">🎤 Enable mic now</button>
-            <p id="micPermNote">Tap Enable mic now so your browser asks for approval before the match starts.</p>
+            <button type="button" class="btn gold small" id="micEnableBtn">🎤 Enable and test mic</button>
+            <p id="micPermNote">Tap Enable and test mic before the match. Your browser will ask for approval, then the page listens and repeats back what you say.</p>
           </div>
         </div>
       </div>
@@ -539,7 +541,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
       <section class="card">
         <div class="kicker">Answering</div>
         <h2>Mic or typing</h2>
-        <p>The first time you answer, it asks: would you like to use your mic? If you say yes, listening starts by itself when you buzz. Typing is a separate option you can switch to on any answer. Tap Enable mic now in your profile up top so your browser asks for approval before the match. On iPhone or iPad Chrome, voice answers cannot work, so use Safari for voice there.</p>
+        <p>The first time you answer, it asks: would you like to use your mic? If you say yes, listening starts by itself when you buzz. Typing is a separate option you can switch to on any answer.</p><p>Tap Enable and test mic in your profile up top before a match. The page really listens and repeats your words back, so you know the mic works before it counts. If it cannot listen, it says why in plain words and shows the fix for the browser you are actually in.</p><p>Two windows can never listen, even with a perfect microphone: Chrome on iPhone or iPad, where Apple only lets Safari use the mic for speech, and the little window inside an app. In either one, open sciencebowlpracticer.netlify.app in a real browser instead: Safari on iPhone or iPad (Chrome cannot listen there, so Safari is the only choice on those), and Chrome or Safari on a computer or Android. The same mic works there.</p>
       </section>
       <section class="card">
         <div class="kicker">Your profile</div>
@@ -628,8 +630,8 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
         </select>
       </label>
       <div class="mic-enable-row">
-        <button type="button" class="btn gold small" id="micEnableLobbyBtn">🎤 Enable mic now</button>
-        <p id="micPermLobbyNote" style="font-weight:700;color:var(--muted);margin:0">Tap Enable mic now so your browser asks for approval before the match starts.</p>
+        <button type="button" class="btn gold small" id="micEnableLobbyBtn">🎤 Enable and test mic</button>
+        <p id="micPermLobbyNote" style="font-weight:700;color:var(--muted);margin:0">Tap Enable and test mic before the match. Your browser will ask for approval, then the page listens and repeats back what you say.</p>
       </div>
       <div class="big-actions">
         <button class="btn gold" id="startMatchBtn">Start match</button>
@@ -1044,22 +1046,59 @@ function guardTextFor(name,text,what){
   return true;
 }
 
-/* ---------------- mic choice and browser permission ----------------
-   Chrome only shows its mic approval prompt when permission is
-   requested from a real tap, and it silently refuses speech
-   recognition that starts on a timer with no approval yet.
-   So every mic tap below requests getUserMedia synchronously
-   inside the tap handler, auto-listen only starts once the
-   browser has actually approved the mic, and a blocked mic
-   always shows the exact unblock steps plus a Try again
-   button instead of failing quietly. Safari has no
-   permissions.query for the mic, so there the old behavior
-   (recognition asks for itself) is kept. */
+/* ---------------- mic choice and speech recognition ----------------
+   The mic tap starts speech recognition DIRECTLY, synchronously,
+   inside the tap handler, and recognition asks the browser for
+   approval itself. The old order asked getUserMedia for the mic
+   first, stopped that stream, and only started recognition in
+   the promise afterwards. By then the tap no longer counted, so
+   Safari on iPad (and often Chrome) refused or silently ended
+   recognition even though the mic was fine and approved. That
+   was the "mic doesn't work" bug.
+   "Enable and test mic" now really listens and repeats back
+   what it heard, because a granted permission never proved
+   speech recognition worked. Failures are explained for the
+   window you are actually in: an app's little embedded window
+   is not allowed to listen at all, which is different from a
+   browser setting, and no Chrome lock-icon steps can fix it. */
 var micPermissionState="unknown"; /* granted | prompt | denied | unknown */
 var micPermissionApiOk=null;      /* null = not checked yet */
 var micGrantedThisSession=false;
 var micRequestPromise=null, micLastDeniedAt=0, micLastErrorName="";
 var micBlockedHelpFor=null, micBlockedKey="", micRetryContext=null;
+var micTestNote="", micTestRec=null, micLastRecError="";
+var MIC_SITE_URL="https://sciencebowlpracticer.netlify.app";
+function micEmbedded(){
+  try{ return window.self!==window.top; }catch(e){ return true; }
+}
+function micIsIOS(){
+  var ua=navigator.userAgent||"";
+  return /iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
+}
+function micInAppWindow(){
+  /* An app's built-in web window (like the one inside Muse), or
+     this page framed inside another page. The device mic can be
+     perfectly fine while this window is never allowed to use it. */
+  if(micEmbedded()) return true;
+  var ua=navigator.userAgent||"";
+  return micIsIOS()&&!/Safari\//.test(ua)&&!/CriOS|FxiOS|EdgiOS/.test(ua);
+}
+function micOnOwnSite(){
+  return /netlify\.app$|github\.io$/.test(location.hostname||"");
+}
+function micWindowIsProblem(){
+  return micInAppWindow()&&!micOnOwnSite()&&micLastRecError!=="network"&&micLastRecError!=="audio-capture";
+}
+function micBrowserName(){ return micIsIOS()?"Safari":isChromeLike()?"Chrome":"your browser"; }
+function micExternalHelpHtml(){
+  if(micOnOwnSite()||!micInAppWindow()) return "";
+  return "<p><b>Your microphone is not broken.</b> This little window inside the app is not allowed to listen, "+
+    "which is why the same mic works fine in a voice chat. The Practicer has its own site, and the mic works "+
+    "there in a real browser, with the same rooms, bots, and questions.</p>"+
+    "<a class='btn gold mic-external' href='"+MIC_SITE_URL+"' target='_blank' rel='noopener'>Open the Practicer site, where the mic works</a>"+
+    "<p>If that does not open a browser, type this into "+(micIsIOS()?"Safari":"Chrome or Safari")+": "+
+    "<span class='mic-url'>sciencebowlpracticer.netlify.app</span>. Type your name there once, since that browser keeps its own profile.</p>";
+}
 function setMicPreference(name,useMic){
   var p=getProfile(name||activeName(),true); if(!p) return;
   p.mic=!!useMic; saveProfileStore(); renderProfileHome(); renderLobbyMicPref();
@@ -1067,13 +1106,29 @@ function setMicPreference(name,useMic){
 function isChromeLike(){ return /Chrome|Chromium|CriOS|Edg\//.test(navigator.userAgent||""); }
 function micUnsupportedReason(){
   if(speechRecCtor()) return "";
+  if(micInAppWindow()&&!micOnOwnSite())
+    return "Your mic is not broken. This little window inside the app is not allowed to listen, so voice answers cannot work here. Open sciencebowlpracticer.netlify.app in "+(micIsIOS()?"Safari":"Chrome or Safari")+" and the same mic will work there. Typing and tapping work fine here.";
   if(/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent||""))
     return "Voice answers do not work in Chrome on iPhone or iPad. Apple only lets Safari use the mic for speech there, so open this page in Safari if you want to answer by voice. Typing and tapping work fine in this browser.";
   return "Voice answers are not available in this browser. Try Chrome or Safari if you want to answer by voice. Typing and tapping work fine here.";
 }
 function micUnblockStepsHtml(){
-  if(micLastErrorName==="NotFoundError"||micLastErrorName==="OverconstrainedError")
-    return "<p>No microphone was found on this device. Plug one in or check that it is turned on, then tap Try mic again.</p>"+
+  var external=micExternalHelpHtml();
+  if(micLastRecError==="network")
+    return "<p>Speech recognition needs an internet connection, and it could not reach the service that turns your voice into words. Check your connection, then tap Try mic again.</p>"+
+      "<p>You can keep typing or tapping your answer either way.</p>";
+  if(micLastRecError==="audio-capture"||micLastErrorName==="NotFoundError"||micLastErrorName==="OverconstrainedError")
+    return "<p>No microphone was found on this device, or another app is holding it. Plug one in, check that it is turned on, and close anything else recording you, then tap Try mic again.</p>"+
+      "<p>You can keep typing or tapping your answer either way.</p>";
+  if(external&&(micLastRecError==="service-not-allowed"||micLastRecError==="not-allowed"||
+      micLastRecError==="silent-end"||micLastRecError==="unsupported"||!micLastRecError))
+    return external+"<p>You can also keep playing right here by typing or tapping your answer.</p>";
+  if(micIsIOS())
+    return "<p>Safari is not letting this site listen yet. Two settings control it, and the second one is the sneaky one:</p>"+
+      "<ol><li>In Safari, tap the aA (or page menu) button by the address bar, then Website Settings, then Microphone, and choose Allow.</li>"+
+      "<li>Open the Settings app, then General, then Keyboard, and make sure Enable Dictation is on. Safari uses dictation for voice answers, so with it off the mic starts and hears nothing.</li>"+
+      "<li>Also check Settings, Privacy and Security, Microphone, and make sure Safari is allowed.</li>"+
+      "<li>Come back here and tap Try mic again.</li></ol>"+
       "<p>You can keep typing or tapping your answer either way.</p>";
   return "<p>Your browser is blocking the mic for this site, so it never asks for approval. To allow it in Chrome:</p>"+
     "<ol><li>Tap the lock or tune icon at the left of the address bar.</li>"+
@@ -1084,28 +1139,31 @@ function micUnblockStepsHtml(){
     "<p>You can keep typing or tapping your answer either way.</p>";
 }
 function micBlockedHelpHtml(){
-  return "<div class='mic-help'><b>Your mic is not approved yet, so the browser is not listening.</b>"+
+  return "<div class='mic-help'><b>"+(micWindowIsProblem()
+      ? "Your mic works. This window cannot listen."
+      : "The mic needs one fix before it can listen.")+"</b>"+
     micUnblockStepsHtml()+
     "<button type='button' class='btn gold mic-retry' data-mic-retry='1'>🎤 Try mic again</button></div>";
 }
 function renderMicPermNotes(){
-  var note, btnLabel="🎤 Enable mic now";
-  if(!speechRecCtor()) note=micUnsupportedReason();
+  var note, btnLabel="🎤 Enable and test mic";
+  if(micTestNote) note=micTestNote;
+  else if(!speechRecCtor()) note=micUnsupportedReason();
   else if(micGrantedThisSession||micPermissionState==="granted")
-    note="Mic approved in this browser. Listening can start by itself when you buzz.";
+    note="Mic approved in this browser. Tap Enable and test mic anytime to hear it repeat your words back.";
   else if(micPermissionState==="denied"){
-    note="Mic blocked in this browser. Tap the lock or tune icon by the address bar, then Site settings, Microphone, Allow. Then tap Try mic again.";
+    note=micInAppWindow()&&!micOnOwnSite()
+      ? "This window inside the app is not allowed to listen, even though your mic is fine. Tap Try mic again for the site where it works."
+      : "Mic blocked in this browser. Tap Try mic again and it will show you the exact steps to allow it.";
     btnLabel="🎤 Try mic again";
   }
-  else if(micPermissionState==="prompt")
-    note="Chrome has not approved your mic yet. Tap Enable mic now and choose Allow when Chrome asks.";
   else
-    note="Tap Enable mic now so your browser asks for approval before the match starts.";
+    note="Tap Enable and test mic before the match. "+micBrowserName()+" will ask for approval, then the page listens and repeats back what you say, so you know it really works.";
   ["micPermNote","micPermLobbyNote"].forEach(function(id){
     var el=$(id); if(el) el.textContent=note;
   });
   ["micEnableBtn","micEnableLobbyBtn"].forEach(function(id){
-    var el=$(id); if(el) el.textContent=btnLabel;
+    var el=$(id); if(el&&!micTestRec) el.textContent=btnLabel;
   });
 }
 function refreshMicPermissionState(){
@@ -1172,8 +1230,69 @@ function requestMicPermission(force){
             return {ok:micGrantedThisSession,state:micPermissionState,errorName:(err&&err.name)||""}; });
   return micRequestPromise;
 }
+/* The one place recognition starts. Callers must reach this
+   synchronously from a tap whenever a tap happened, so the
+   browser counts the tap and shows its approval prompt.
+   handlers: onStart, onResult(heard, finalsOrNull),
+   onError(kind, started), onDone. Kinds include the browser's
+   own errors plus "silent-end" for the iPad case where
+   recognition ends instantly with no error and no words, which
+   used to look like the button did nothing at all. */
+function runSpeechRecognition(handlers){
+  var Ctor=speechRecCtor();
+  if(!Ctor){ handlers.onError("unsupported",false); return null; }
+  var rec;
+  try{ rec=new Ctor(); }
+  catch(e){ handlers.onError("start-failed",false); return null; }
+  rec.lang="en-US"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=3;
+  var started=false, gotWords=false, errored=false, done=false, t0=Date.now();
+  var finish=function(){ if(!done){ done=true; if(handlers.onDone) handlers.onDone(); } };
+  rec.onstart=function(){
+    started=true;
+    micGrantedThisSession=true; micPermissionState="granted";
+    micLastDeniedAt=0; micLastErrorName=""; micLastRecError="";
+    if(handlers.onStart) handlers.onStart();
+  };
+  rec.onresult=function(ev){
+    var interim="", finals=null;
+    for(var i=ev.resultIndex;i<ev.results.length;i++){
+      var r=ev.results[i];
+      if(r.isFinal){ finals=[]; for(var j=0;j<r.length;j++) finals.push(r[j].transcript); }
+      else interim+=r[0].transcript;
+    }
+    var heard=(finals?finals[0]:interim).trim();
+    if(heard||finals) gotWords=true;
+    handlers.onResult(heard,finals);
+  };
+  rec.onerror=function(ev){
+    var err=(ev&&ev.error)||"unknown";
+    if(err==="aborted"){ errored=true; finish(); return; }
+    errored=true; micLastRecError=err;
+    if(err==="not-allowed"||err==="service-not-allowed"){
+      micLastDeniedAt=Date.now(); micLastErrorName="NotAllowedError";
+      micGrantedThisSession=false;
+    }
+    handlers.onError(err,started);
+    finish();
+  };
+  rec.onend=function(){
+    if(!errored&&!gotWords){
+      var kind=(!started||Date.now()-t0<900)?"silent-end":"no-speech";
+      micLastRecError=kind==="silent-end"?"silent-end":micLastRecError;
+      handlers.onError(kind,started);
+    }
+    finish();
+  };
+  try{ rec.start(); }
+  catch(e){ micLastRecError="start-failed"; handlers.onError("start-failed",false); finish(); return null; }
+  return rec;
+}
+function micErrorIsBlocked(kind){
+  return kind==="not-allowed"||kind==="service-not-allowed"||kind==="silent-end"||
+    kind==="audio-capture"||kind==="network"||kind==="unsupported"||kind==="start-failed";
+}
 function showMicBlockedModal(name,onType){
-  showModal(isChromeLike()?"Chrome is blocking your mic":"Your mic is blocked",
+  showModal(micWindowIsProblem()?"Your mic works, this window cannot listen":"The mic needs one fix",
     micUnblockStepsHtml(),
     [{label:"Try mic again",className:"gold",fn:function(){
         enableMicFromTap(name,{onType:onType});
@@ -1184,37 +1303,84 @@ function showMicBlockedModal(name,onType){
       }}],true);
 }
 function micSuccessBanner(){
-  var msg="Mic approved. When you buzz, listening starts by itself. Typing is still one tap away on every answer.";
+  var msg="Your mic works, the page just heard you. When you buzz, listening starts by itself, and typing is still one tap away on every answer.";
   if(!$("home").classList.contains("hidden")) banner("homeBanner",msg,"info");
   else if(!$("lobby").classList.contains("hidden")) banner("lobbyBanner",msg,"info");
 }
 /* One entry point for every explicit mic tap: the first-time
    Yes button, Use my mic, Enable mic, and the lobby choice.
    The permission request fires synchronously in the tap. */
+function setMicTestButtons(label){
+  ["micEnableBtn","micEnableLobbyBtn"].forEach(function(id){
+    var el=$(id); if(el) el.textContent=label;
+  });
+}
 function enableMicFromTap(name,opts){
   opts=opts||{};
   var who=name||activeName();
   if(!speechRecCtor()){
-    if(who) setMicPreference(who,false);
-    showModal("Voice answers are not available here",
-      "<p>"+esc(micUnsupportedReason())+"</p>",
-      [{label:"OK, I will type",className:"gold",fn:function(){
+    /* This window cannot listen. Do not flip the saved choice to
+       typing for that, the mic itself may be perfectly fine. */
+    micLastRecError="unsupported";
+    showModal(micInAppWindow()&&!micOnOwnSite()?"Your mic works, this window cannot listen":"Voice answers are not available here",
+      micExternalHelpHtml()||("<p>"+esc(micUnsupportedReason())+"</p>"),
+      [{label:"OK",className:"gold",fn:function(){
           if(opts.onUnsupported) opts.onUnsupported();
           else if(opts.onType) opts.onType();
         }}],false);
-    return Promise.resolve({ok:false,unsupported:true});
+    return;
   }
   if(who) setMicPreference(who,true);
-  var request=requestMicPermission(true);
-  request.then(function(r){
-    if(r.ok||r.unsupported){
+  if(opts.skipTest&&opts.onGranted){
+    /* Mid-answer: hand this exact tap straight to the answer
+       recognition, still inside the tap, so no test eats the
+       answer clock and the browser counts the tap. */
+    opts.onGranted({ok:true});
+    return;
+  }
+  if(micTestRec){ try{ micTestRec.abort(); }catch(e){} micTestRec=null; }
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  micTestNote="Asking "+micBrowserName()+" for mic approval. Choose Allow if it asks.";
+  setMicTestButtons("🎤 Listening...");
+  renderMicPermNotes();
+  var heardText="";
+  micTestRec=runSpeechRecognition({
+    onStart:function(){
+      micTestNote="Listening right now. Say something, like photosynthesis, and watch this line.";
       renderMicPermNotes();
-      if(opts.onGranted) opts.onGranted(r);
-      else if(!opts.quiet) micSuccessBanner();
-    }else if(opts.onDenied) opts.onDenied(r);
-    else showMicBlockedModal(who,opts.onType);
+    },
+    onResult:function(heard,finals){
+      if(heard) heardText=heard;
+      micTestNote=heardText?("I hear you: \u201C"+heardText+"\u201D"):"Listening right now. Say something, like photosynthesis.";
+      renderMicPermNotes();
+    },
+    onError:function(kind,started){
+      micTestRec=null;
+      if(heardText) return; /* onDone reports the success */
+      if(kind==="no-speech"){
+        micTestNote="Good news, your mic turned on and listened, it just did not catch any words. Tap Enable and test mic again and speak a little closer. In a match, tapping Voice does the same thing.";
+        renderMicPermNotes();
+        if(opts.onGranted) opts.onGranted({ok:true});
+        return;
+      }
+      micTestNote="";
+      renderMicPermNotes();
+      if(opts.onDenied) opts.onDenied({ok:false,error:kind});
+      else showMicBlockedModal(who,opts.onType);
+    },
+    onDone:function(){
+      micTestRec=null;
+      setMicTestButtons("🎤 Enable and test mic");
+      if(heardText){
+        micTestNote="Your mic works. I heard: \u201C"+heardText+"\u201D. In a match, listening starts when you buzz, or tap Voice on any answer.";
+        renderMicPermNotes();
+        try{ renderProfileHome(); }catch(e){}
+        if(opts.onGranted) opts.onGranted({ok:true});
+        else if(!opts.quiet) micSuccessBanner();
+      }else renderMicPermNotes();
+    }
   });
-  return request;
+  if(!micTestRec) setMicTestButtons("🎤 Enable and test mic");
 }
 document.addEventListener("click",function(e){
   var b=e.target&&e.target.closest?e.target.closest("[data-mic-retry]"):null;
@@ -1231,20 +1397,21 @@ function askMicIfNeeded(name,afterChoice){
   askedMicThisSession[profileKeyOf(who)]=true;
   var ask=function(){
     if(!speechRecCtor()){
+      micLastRecError="unsupported";
       showModal("Would you like to use your mic?",
-        "<p>"+esc(micUnsupportedReason())+"</p>",
-        [{label:"OK, I will type",className:"gold",fn:function(){
-            setMicPreference(who,false); if(afterChoice) afterChoice(false);
+        micExternalHelpHtml()||("<p>"+esc(micUnsupportedReason())+"</p>"),
+        [{label:"OK, I will type here",className:"gold",fn:function(){
+            if(afterChoice) afterChoice(false);
           }}],false);
       return;
     }
     showModal("Would you like to use your mic?",
       "<p>Answering by voice is the default here. When you buzz, the mic can start listening right away and your spoken answer is judged just like a typed one.</p>"+
-      "<p>Tap Yes and your browser will ask for mic approval right away. Choose Allow so Chrome does not block it later.</p>"+
+      "<p>Tap Yes and your browser will ask for mic approval right away. Choose Allow, then say your answer.</p>"+
       "<p>Typing stays as a separate option you can switch to anytime, and you can change this choice later in your profile.</p>",
       [{label:"Yes, use my mic",className:"gold",fn:function(){
           enableMicFromTap(who,{
-            quiet:!!afterChoice,
+            quiet:!!afterChoice, skipTest:!!afterChoice,
             onGranted:function(){ if(afterChoice) afterChoice(true); },
             onDenied:function(){
               if(afterChoice) afterChoice(true);
@@ -1409,7 +1576,7 @@ function renderProfileHome(){
     ? "The first time you answer, we will ask if you would like to use your mic. You can change this anytime."
     : pref===true&&!speechRecCtor() ? micUnsupportedReason()
     : pref===true&&micPermissionState==="denied" ? "Mic is your default, but this browser is blocking it, so it never asks for approval. Allow it in site settings, then tap Try mic again below. Typing still works."
-    : pref===true&&micPermissionState==="prompt" ? "Mic is your default, but Chrome has not approved it yet. Tap Enable mic now below and choose Allow. Typing is still one tap away on every answer."
+    : pref===true&&micPermissionState==="prompt" ? "Mic is your default, but your browser has not approved it yet. Tap Enable and test mic below and choose Allow. Typing is still one tap away on every answer."
     : pref===true ? "Mic is your default. When you buzz, listening starts by itself. Typing is still one tap away on every answer."
     : pref===false ? "Typing is your default. You can switch to the mic on any answer, or change it here."
     : "The first time you answer, we will ask: would you like to use your mic? You can also choose now.";
@@ -1643,7 +1810,7 @@ function renderPractice(){
     pst.classList.add("blocked"); pst.innerHTML=micBlockedHelpHtml();
   }
   else if(pst&&micPrefFor(p.name)===true&&micPermissionState==="prompt")
-    pst.textContent="Chrome has not approved your mic yet. Tap Voice and choose Allow, tap a choice, or type.";
+    pst.textContent="Your browser has not approved your mic yet. Tap Voice and choose Allow, tap a choice, or type.";
   else if(pst&&micPrefFor(p.name)===true)
     pst.textContent="Mic is your default here too. Tap Voice, tap a choice, or type.";
 }
@@ -1685,80 +1852,58 @@ function submitPractice(value){
   $("practiceNextBtn").onclick=function(){ practiceState.idx++; renderPractice(); };
   $("practiceNextBtn").focus();
 }
+var practiceRec=null;
 function practiceVoice(q){
-  /* Always a direct tap (Voice button or Try mic again), so the
-     permission request below fires inside the tap and Chrome
-     shows its approval prompt right then. */
-  unlockAudio();
-  var Ctor=speechRecCtor();
+  /* Always a direct tap, and recognition starts inside that
+     tap. Nothing asks for permission first anymore. */
   var st=$("practiceVoiceStatus"), btn=$("practiceMicBtn");
-  if(!Ctor){
-    if(st){ st.classList.remove("blocked"); st.textContent=micUnsupportedReason(); }
+  if(practiceRec){ try{ practiceRec.abort(); }catch(e){} practiceRec=null;
+    if(btn){ btn.classList.remove("listening"); btn.innerHTML=MIC_SVG+"<span>Voice</span>"; }
+    if(st) st.textContent="Voice stopped. Tap Voice to try again, or type it.";
+    return;
+  }
+  if(!speechRecCtor()){
+    micLastRecError="unsupported";
+    micRetryContext={kind:"practice",q:q};
+    if(st){ st.classList.add("blocked"); st.innerHTML=micBlockedHelpHtml(); }
     return;
   }
   if(micPrefFor(activeName())===null) setMicPreference(activeName(),true);
-  if(st){ st.classList.remove("blocked"); st.textContent="Asking your browser for mic approval. Choose Allow if it asks."; }
-  requestMicPermission(true).then(function(r){
-    if(r.ok||r.unsupported) beginPracticeVoice(q);
-    else{
-      micRetryContext={kind:"practice",q:q};
-      if(btn){ btn.classList.remove("listening"); btn.innerHTML=MIC_SVG+"<span>Voice</span>"; }
-      var st2=$("practiceVoiceStatus");
-      if(st2){ st2.classList.add("blocked"); st2.innerHTML=micBlockedHelpHtml(); }
-    }
-  });
-}
-function beginPracticeVoice(q){
-  var Ctor=speechRecCtor();
-  var st=$("practiceVoiceStatus"), btn=$("practiceMicBtn");
-  if(!Ctor){
-    if(st) st.textContent=micUnsupportedReason();
-    return;
-  }
-  var rec;
-  try{ rec=new Ctor(); }catch(e){
-    if(st) st.textContent="Voice answers could not start here. Type or tap your answer instead.";
-    return;
-  }
-  rec.lang="en-US"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=3;
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
   if(btn){ btn.classList.add("listening"); btn.innerHTML=MIC_SVG+"<span>Listening...</span>"; }
-  if(st){ st.classList.remove("blocked"); st.textContent="Listening... say your answer now."; }
-  rec.onresult=function(ev){
-    var interim="", finals=null;
-    for(var i=ev.resultIndex;i<ev.results.length;i++){
-      var r=ev.results[i];
-      if(r.isFinal){ finals=[]; for(var j=0;j<r.length;j++) finals.push(r[j].transcript); }
-      else interim+=r[0].transcript;
-    }
-    var heard=(finals?finals[0]:interim).trim();
-    var input=$("practiceInput");
-    if(input&&heard) input.value=heard;
-    if(!finals) return;
-    var chosen=finals[0];
-    if(q.fmt==="mc"){
-      for(var k=0;k<finals.length;k++){ if(mcLetterFrom(finals[k],q)){ chosen=finals[k]; break; } }
-    }
-    submitPractice(parseVoiceAnswer(chosen,q));
+  if(st){ st.classList.remove("blocked"); st.textContent="Listening... say your answer now. Choose Allow if your browser asks."; }
+  var submitted=false;
+  var reset=function(){
+    var b=$("practiceMicBtn");
+    if(b){ b.classList.remove("listening"); b.innerHTML=MIC_SVG+"<span>Voice</span>"; }
   };
-  rec.onerror=function(ev){
-    if(btn){ btn.classList.remove("listening"); btn.innerHTML=MIC_SVG+"<span>Voice</span>"; }
-    var err=ev&&ev.error;
-    if(err==="not-allowed"||err==="service-not-allowed"){
-      micLastDeniedAt=Date.now(); micLastErrorName="NotAllowedError";
-      micGrantedThisSession=false;
-      refreshMicPermissionState();
+  var rec=runSpeechRecognition({
+    onResult:function(heard,finals){
+      var input=$("practiceInput");
+      if(input&&heard) input.value=heard;
+      if(!finals||submitted) return;
+      submitted=true; practiceRec=null; reset();
+      var chosen=finals[0];
+      if(q.fmt==="mc"){
+        for(var k=0;k<finals.length;k++){ if(mcLetterFrom(finals[k],q)){ chosen=finals[k]; break; } }
+      }
+      submitPractice(parseVoiceAnswer(chosen,q));
+    },
+    onError:function(kind,started){
+      practiceRec=null; reset();
+      if(submitted) return;
+      var st2=$("practiceVoiceStatus"); if(!st2) return;
+      if(kind==="no-speech"){
+        st2.classList.remove("blocked");
+        st2.textContent="The mic listened, but I did not hear an answer. Tap Voice and try again, or type it.";
+        return;
+      }
       micRetryContext={kind:"practice",q:q};
-      if(st){ st.classList.add("blocked"); st.innerHTML=micBlockedHelpHtml(); }
-    }
-    else if(st) st.textContent="I did not hear an answer. Tap Voice and try again, or type it.";
-  };
-  rec.onend=function(){
-    if(btn){ btn.classList.remove("listening"); btn.innerHTML=MIC_SVG+"<span>Voice</span>"; }
-  };
-  try{ rec.start(); }catch(e){
-    if(btn){ btn.classList.remove("listening"); btn.innerHTML=MIC_SVG+"<span>Voice</span>"; }
-    if(st) st.textContent="Voice answers could not start here. Type or tap your answer instead.";
-  }
+      st2.classList.add("blocked"); st2.innerHTML=micBlockedHelpHtml();
+    },
+    onDone:function(){ if(practiceRec===rec){ practiceRec=null; reset(); } }
+  });
+  practiceRec=submitted?null:rec;
 }
 function closePractice(){
   renderProfileHome();
@@ -2880,7 +3025,7 @@ function wireAnswerForm(playerId){
       if(currentAnswerKey()===key&&answerMode==="mic"&&!voiceListening&&
          S&&["answering","confer","bonusReading"].indexOf(S.phase)>=0)
         startVoice(playerId);
-    },350);
+    },60);
   }
   if(!voiceListening&&answerMode==="type"){
     if(preservedFocus) setTimeout(function(){ try{input.focus();}catch(e){} },30);
@@ -3091,7 +3236,7 @@ function answerStatusText(){
   if(!speechRecCtor()) return micUnsupportedReason();
   if(answerMode==="type") return "Typing mode. Switch to Mic above anytime, your choice is saved in your profile.";
   if(micPermissionState==="denied") return "Your mic is blocked in this browser. Tap Voice for the steps to allow it, or type your answer.";
-  if(micPermissionState==="prompt") return "Chrome has not approved your mic yet. Tap Voice and choose Allow, then say your answer. Typing works too.";
+  if(micPermissionState==="prompt") return micBrowserName()+" has not approved your mic yet. Tap Voice and choose Allow, then say your answer. Typing works too.";
   return "Mic mode is the default. Listening starts by itself when you buzz, or tap Voice. Switch to Type above anytime.";
 }
 function voiceStatusHtml(){
@@ -3150,101 +3295,85 @@ function stopVoice(){
 }
 function startVoice(playerId,opts){
   opts=opts||{};
-  unlockAudio();
   if(voiceListening){
     if(opts.fromTap){ stopVoice(); setVoiceMsg("Voice stopped. Tap Voice to try again, or type your answer."); }
     return;
   }
   if(!speechRecCtor()){
-    answerMode="type"; refreshAnswerModeUi();
-    setVoiceMsg(micUnsupportedReason());
+    micLastRecError="unsupported";
+    showVoiceBlockedHelp(playerId);
     return;
   }
   if(opts.fromTap){
-    /* Request approval synchronously inside the tap so Chrome
-       shows its prompt, then start listening once approved. */
-    voiceMsg="Asking your browser for mic approval. Choose Allow if it asks.";
-    micBlockedHelpFor=null; refreshVoiceUi();
-    requestMicPermission(!!opts.force).then(function(r){
-      if(voiceListening) return;
-      if(r.ok||r.unsupported) beginVoice(playerId);
-      else showVoiceBlockedHelp(playerId);
-    });
+    /* Recognition starts right here, inside the tap, and asks
+       for approval itself. No permission request runs first,
+       because waiting for one is what used to kill the mic. */
+    beginVoice(playerId,{fromTap:true});
     return;
   }
-  /* Auto-listen after a buzz: never start recognition silently
-     before the browser has approved the mic, because Chrome
-     refuses it with no prompt. Safari has no permission query,
-     so there recognition still asks for itself as before. */
-  if(micGrantedThisSession||micPermissionState==="granted"){ beginVoice(playerId); return; }
-  if(micPermissionState==="denied"){ showVoiceBlockedHelp(playerId); return; }
-  if(micPermissionApiOk===false){ beginVoice(playerId); return; }
-  var key=currentAnswerKey();
-  refreshMicPermissionState().then(function(state){
-    if(voiceListening||currentAnswerKey()!==key) return;
-    if(state==="granted"||micPermissionApiOk===false) beginVoice(playerId);
-    else if(state==="denied") showVoiceBlockedHelp(playerId);
-    else setVoiceMsg("Chrome has not approved your mic yet. Tap Voice and choose Allow, then say your answer. Typing works too.");
-  });
+  /* Auto-listen after a buzz. If the browser already approved
+     the mic, or cannot tell us (Safari), try it. A quiet refusal
+     here only means "tap Voice", never that the mic is blocked,
+     so beginVoice keeps that message gentle. */
+  if(micPermissionState==="prompt"){
+    setVoiceMsg(micBrowserName()+" has not approved your mic yet. Tap Voice and choose Allow, then say your answer. Typing works too.");
+    return;
+  }
+  if(micPermissionState==="denied"&&micPermissionApiOk){ showVoiceBlockedHelp(playerId); return; }
+  beginVoice(playerId,{auto:true});
 }
-function beginVoice(playerId){
-  var Ctor=speechRecCtor();
-  if(!Ctor){
-    answerMode="type"; refreshAnswerModeUi();
-    setVoiceMsg(micUnsupportedReason());
-    return;
-  }
+function beginVoice(playerId,opts){
+  opts=opts||{};
+  if(!speechRecCtor()){ micLastRecError="unsupported"; showVoiceBlockedHelp(playerId); return; }
   micBlockedHelpFor=null;
   /* do not let the mic hear the read-aloud voice; keep only the
      words already revealed visible, same as typing or tapping */
   stopReveal(true);
-  var rec;
-  try{ rec=new Ctor(); }
-  catch(e){ setVoiceMsg("Voice answers could not start here. Type or tap your answer instead."); return; }
-  voiceRec=rec; voicePlayerId=playerId; voiceKey=currentAnswerKey(); voiceMsg="";
-  rec.lang="en-US"; rec.interimResults=true; rec.continuous=false; rec.maxAlternatives=3;
-  rec.onresult=function(ev){
-    if(voiceRec!==rec) return;
-    var interim="", finalAlts=null;
-    for(var i=ev.resultIndex;i<ev.results.length;i++){
-      var r=ev.results[i];
-      if(r.isFinal){ finalAlts=[]; for(var j=0;j<r.length;j++) finalAlts.push(r[j].transcript); }
-      else interim+=r[0].transcript;
+  voicePlayerId=playerId; voiceKey=currentAnswerKey(); voiceMsg="";
+  voiceListening=true; refreshVoiceUi();
+  var submitted=false;
+  var rec=runSpeechRecognition({
+    onStart:function(){ if(voiceRec===rec||!voiceRec) refreshVoiceUi(); },
+    onResult:function(heard,finalAlts){
+      var input=$("answerInput");
+      if(input&&heard){ input.value=heard; preservedAnswer=heard; }
+      if(!finalAlts||submitted) return;
+      submitted=true;
+      var chosen=finalAlts[0];
+      if(S&&S.current&&S.current.fmt==="mc"){
+        for(var k=0;k<finalAlts.length;k++){ if(mcLetterFrom(finalAlts[k],S.current)){ chosen=finalAlts[k]; break; } }
+      }
+      var parsed=parseVoiceAnswer(chosen,S?S.current:null);
+      var stillMine=voiceKey===currentAnswerKey()&&S&&
+        ["answering","confer","bonusReading"].indexOf(S.phase)>=0;
+      voiceRec=null; voiceListening=false;
+      if(parsed&&stillMine){ preservedAnswer=""; sendAnswer(playerId,parsed); }
+      else if(stillMine) setVoiceMsg("I heard \u201C"+(heard||chosen||"")+"\u201D, but I could not turn that into an answer. Tap Voice and try again, or type it.");
+      else refreshVoiceUi();
+    },
+    onError:function(kind,started){
+      voiceRec=null; voiceListening=false;
+      if(submitted) return;
+      if(kind==="no-speech"){
+        setVoiceMsg("The mic listened, but I did not hear an answer. Tap Voice and try again, or type it.");
+        return;
+      }
+      if(opts.auto&&!started){
+        /* No tap behind this attempt, so a refusal proves
+           nothing about the mic. Ask for the tap instead. */
+        micGrantedThisSession=micPermissionState==="granted"&&micGrantedThisSession;
+        setVoiceMsg("Tap Voice to answer by mic. Your browser wants a tap before it will listen, and typing works too.");
+        return;
+      }
+      if(micErrorIsBlocked(kind)) showVoiceBlockedHelp(playerId);
+      else setVoiceMsg("Voice answering hit a problem. Tap Voice to try again, or type your answer.");
+    },
+    onDone:function(){
+      if(voiceRec===rec){ voiceRec=null; voiceListening=false; refreshVoiceUi(); }
     }
-    var heard=(finalAlts?finalAlts[0]:interim).trim();
-    var input=$("answerInput");
-    if(input&&heard){ input.value=heard; preservedAnswer=heard; }
-    if(!finalAlts) return;
-    var chosen=finalAlts[0];
-    if(S&&S.current&&S.current.fmt==="mc"){
-      for(var k=0;k<finalAlts.length;k++){ if(mcLetterFrom(finalAlts[k],S.current)){ chosen=finalAlts[k]; break; } }
-    }
-    var parsed=parseVoiceAnswer(chosen,S?S.current:null);
-    var stillMine=voiceKey===currentAnswerKey()&&S&&
-      ["answering","confer","bonusReading"].indexOf(S.phase)>=0;
-    voiceRec=null; voiceListening=false;
-    if(parsed&&stillMine){ preservedAnswer=""; sendAnswer(playerId,parsed); }
-    else if(stillMine) setVoiceMsg("I did not hear an answer. Tap Voice and try again, or type it.");
-    else refreshVoiceUi();
-  };
-  rec.onerror=function(ev){
-    if(voiceRec!==rec) return;
-    voiceRec=null; voiceListening=false;
-    var err=ev&&ev.error;
-    if(err==="not-allowed"||err==="service-not-allowed"){
-      micLastDeniedAt=Date.now(); micLastErrorName="NotAllowedError";
-      micGrantedThisSession=false;
-      refreshMicPermissionState();
-      showVoiceBlockedHelp(playerId);
-    }
-    else if(err==="no-speech")
-      setVoiceMsg("I did not hear anything. Tap Voice and try again, or type your answer.");
-    else if(err==="aborted") refreshVoiceUi();
-    else setVoiceMsg("Voice answering hit a problem. Type or tap your answer instead.");
-  };
-  rec.onend=function(){ if(voiceRec===rec){ voiceRec=null; voiceListening=false; refreshVoiceUi(); } };
-  try{ rec.start(); voiceListening=true; refreshVoiceUi(); }
-  catch(e){ voiceRec=null; voiceListening=false; setVoiceMsg("Voice answers could not start here. Type or tap your answer instead."); }
+  });
+  voiceRec=submitted?null:rec;
+  if(!rec){ voiceListening=false; refreshVoiceUi(); }
 }
 
 /* ---------------- rooms (relay brokers + peer-to-peer) ----------------
