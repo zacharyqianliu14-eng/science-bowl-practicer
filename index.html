@@ -266,6 +266,22 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
 .practice-stage{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:24px;margin-top:16px}
 .practice-meta{font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-size:13px;margin-bottom:12px}
 .muted-pill{background:var(--red)!important}
+@media(max-width:560px){
+  .hero-in{padding:14px 16px 12px}
+  .hero h1{font-size:28px}
+  .hero .tagline{display:none}
+  .profile-card{padding:12px 14px;margin-bottom:8px}
+  .name-row p{display:none}
+  #micPrefNote,#micPermNote{display:none}
+  .profile-head h2{font-size:18px;margin:6px 0 2px}
+}
+/* ---------- solo practice questions ---------- */
+.solo-progress{height:16px;background:var(--line);border-radius:999px;overflow:hidden;margin:12px 0}
+.solo-progress i{display:block;height:100%;background:var(--teal);border-radius:999px;transition:width .3s}
+.solo-stats{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.solo-stats span{background:rgba(14,124,134,.12);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-weight:800}
+.solo-stage{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:24px;margin-top:16px}
+@media(max-width:560px){.solo-stage{padding:18px 14px}}
 /* ---------- home tabs ---------- */
 .hero-in{padding:26px 16px 24px}
 .brand h1{font-size:clamp(30px,6vw,46px)}
@@ -366,6 +382,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
     <nav class="home-tabs" role="tablist" aria-label="Play modes">
       <button type="button" class="home-tab active" role="tab" id="tabBtnGroup" data-home-tab="group" aria-selected="true" aria-controls="tabPanelGroup">Group<small>Create or join a room</small></button>
       <button type="button" class="home-tab" role="tab" id="tabBtnSolo" data-home-tab="solo" aria-selected="false" aria-controls="tabPanelSolo">Solo vs Bots<small>You captain, bots fill in</small></button>
+      <button type="button" class="home-tab" role="tab" id="tabBtnQuestions" data-home-tab="questions" aria-selected="false" aria-controls="tabPanelQuestions">Practice Questions<small>Just you, no competing</small></button>
       <button type="button" class="home-tab" role="tab" id="tabBtnLocal" data-home-tab="local" aria-selected="false" aria-controls="tabPanelLocal">Same Device<small>Everyone on one screen</small></button>
       <button type="button" class="home-tab" role="tab" id="tabBtnPractice" data-home-tab="practice" aria-selected="false" aria-controls="tabPanelPractice"><span>Practice My Misses<span class="tab-badge" id="practiceTabBadge" hidden></span></span><small>Redo your errors</small></button>
       <button type="button" class="home-tab" role="tab" id="tabBtnIntro" data-home-tab="intro" aria-selected="false" aria-controls="tabPanelIntro">How to Play<small>Rules, mic, room codes</small></button>
@@ -481,6 +498,25 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
         </ul>
       </section>
       </div>
+    </section>
+
+    <section class="tab-panel" id="tabPanelQuestions" role="tabpanel" aria-labelledby="tabBtnQuestions" data-home-panel="questions" hidden>
+      <div class="tab-head">
+        <h2>Practice questions</h2>
+        <p>Like Science Bee practice, for Science Bowl. The question reads aloud, you buzz when you know it, up to 3 tries with a prompt if you are close. Bonus after every toss-up. Misses redo at the end of the session. No bots, no competing.</p>
+      </div>
+      <section class="card">
+        <div class="kicker">Solo practice</div>
+        <h2 id="soloProgressTitle">Your progress</h2>
+        <div class="solo-progress" aria-hidden="true"><i id="soloProgressBar" style="width:0%"></i></div>
+        <div class="solo-stats" id="soloStats"><span>Type your name up top first</span></div>
+        <p id="soloEstimate" style="color:var(--muted);font-weight:700;line-height:1.55"></p>
+        <div class="big-actions">
+          <button class="btn gold" id="soloStartBtn" type="button">Start practicing</button>
+          <button class="btn ghost" id="soloResetBtn" type="button">Reset progress</button>
+        </div>
+      </section>
+      <section class="solo-stage" id="soloStage" hidden></section>
     </section>
 
     <section class="tab-panel" id="tabPanelPractice" role="tabpanel" aria-labelledby="tabBtnPractice" data-home-panel="practice" hidden>
@@ -1584,6 +1620,7 @@ function renderProfileHome(){
   var misses=p?p.misses.length:0;
   $("missCount").textContent=misses+(misses===1?" question":" questions");
   $("practiceBtn").textContent=misses?("Practice my misses ("+misses+")"):"Practice my misses";
+  if(typeof renderSoloPracticeHome==="function") renderSoloPracticeHome(true);
   var tabBadge=$("practiceTabBadge");
   if(tabBadge){ tabBadge.textContent=misses?misses:""; tabBadge.hidden=!misses; }
   var preview=$("missPreview");
@@ -1633,7 +1670,7 @@ function switchProfile(name){
    Group (create or join), Solo vs Bots, Same Device, Practice
    My Misses, and How to Play each get their own tab. The last
    tab a person used is remembered in their own profile.       */
-var HOME_TABS=["group","solo","local","practice","intro"];
+var HOME_TABS=["group","solo","questions","local","practice","intro"];
 var activeHomeTab="group";
 function selectHomeTab(tab,opts){
   if(HOME_TABS.indexOf(tab)<0) tab="group";
@@ -1665,6 +1702,7 @@ function initHomeTabs(){
   document.querySelectorAll("[data-home-tab]").forEach(function(btn){
     btn.addEventListener("click",function(){
       selectHomeTab(btn.getAttribute("data-home-tab"));
+      if(btn.getAttribute("data-home-tab")==="questions") renderSoloPracticeHome();
     });
   });
   var bar=document.querySelector(".home-tabs");
@@ -1680,6 +1718,362 @@ function initHomeTabs(){
     var btn=document.querySelector("[data-home-tab='"+HOME_TABS[idx]+"']");
     if(btn) btn.focus();
   });
+}
+
+
+/* ---------------- solo practice questions ----------------
+   Science Bee style, adapted to Science Bowl pairs:
+   question reads aloud word by word, buzz when ready,
+   up to 3 attempts, a prompt when close, bonus after
+   every toss-up, and session misses redo at the end
+   until correct. No bots, no competing, no buzz race.
+   Progress and pace save in the per-person profile. */
+var soloQuestions=null, soloCurrent=null, soloAnswered=false, soloShownAt=0, soloRec=null;
+var soloSession=null, soloRevealTimer=null;
+var SOLO_SESSION_QUESTIONS=50; /* 25 toss-up and bonus pairs */
+function soloProfile(create){
+  var name=activeName(); if(!name) return null;
+  var p=getProfile(name,!!create); if(!p) return null;
+  if(!p.soloPractice||typeof p.soloPractice!=="object")
+    p.soloPractice={idx:0,done:0,correct:0,totalMs:0};
+  ["idx","done","correct","totalMs"].forEach(function(k){
+    if(typeof p.soloPractice[k]!=="number"||p.soloPractice[k]<0) p.soloPractice[k]=0;
+  });
+  return p;
+}
+function soloTotal(){ return soloQuestions?soloQuestions.length:11693; }
+function fmtSoloDuration(ms){
+  if(!isFinite(ms)||ms<0) return "not sure yet";
+  var mins=Math.round(ms/60000);
+  if(mins<60) return mins+" minute"+(mins===1?"":"s");
+  var hrs=mins/60;
+  if(hrs<48) return (Math.round(hrs*10)/10)+" hours";
+  return Math.round(hrs)+" hours, about "+Math.ceil(hrs)+" days at 1 hour a day";
+}
+function soloEstimateText(sp){
+  var total=soloTotal(), left=Math.max(0,total-sp.done);
+  if(!left) return "You finished every question. Nice work.";
+  var paceMs=sp.done>=3&&sp.totalMs>0 ? Math.max(10000,sp.totalMs/sp.done) : 45000;
+  var paceSec=Math.max(5,Math.round(paceMs/1000));
+  return "At your pace of about "+paceSec+" seconds per question, the remaining "+
+    left.toLocaleString()+" questions take about "+fmtSoloDuration(left*paceMs)+
+    (sp.done>=3?".":". That pace is a starting guess until you answer a few.");
+}
+function renderSoloPracticeHome(quiet){
+  var title=$("soloProgressTitle"); if(!title) return;
+  var p=soloProfile(false), stats=$("soloStats"), est=$("soloEstimate"),
+      bar=$("soloProgressBar"), start=$("soloStartBtn"), reset=$("soloResetBtn");
+  if(!p){
+    title.textContent="Your progress";
+    stats.innerHTML="<span>Type your name up top first</span>";
+    est.textContent="Your place, pace, and misses save under your name on this device.";
+    bar.style.width="0%"; start.textContent="Start practicing";
+  }else{
+    var sp=p.soloPractice,total=soloTotal();
+    var pct=total?Math.min(100,Math.round(1000*sp.done/total)/10):0;
+    title.textContent=sp.done.toLocaleString()+" of "+total.toLocaleString()+" done ("+pct+"%)";
+    stats.innerHTML="<span>"+sp.correct.toLocaleString()+" correct</span>"+
+      "<span>"+Math.max(0,total-sp.done).toLocaleString()+" left</span>"+
+      "<span>"+p.misses.length.toLocaleString()+" in Practice My Misses</span>";
+    est.textContent=soloEstimateText(sp);
+    bar.style.width=pct+"%";
+    start.textContent=sp.done>=total?"Practice again from the start":(sp.done?"Continue practicing":"Start practicing");
+  }
+  if(start&&!start._soloWired){ start._soloWired=true; start.onclick=startSoloPractice; }
+  if(reset&&!reset._soloWired){ reset._soloWired=true; reset.onclick=function(){
+    var prof=soloProfile(true); if(!prof) return;
+    if(!window.confirm("Reset your Practice Questions progress to question 1? Your Practice My Misses set stays.")) return;
+    prof.soloPractice={idx:0,done:0,correct:0,totalMs:0};
+    saveProfileStore(); soloCurrent=null; soloSession=null; stopSoloReading();
+    var stage=$("soloStage"); if(stage){ stage.hidden=true; stage.innerHTML=""; }
+    renderSoloPracticeHome(); renderProfileHome();
+  }; }
+}
+function buildSoloQuestions(){
+  if(soloQuestions) return soloQuestions;
+  soloQuestions=[];
+  DATA.sets.forEach(function(set){
+    (set.pairs||[]).forEach(function(pair){
+      [["tossup",pair&&pair[0]],["bonus",pair&&pair[1]]].forEach(function(item){
+        var q=qObj(item[1]);
+        if(q&&q.answer&&q.text) soloQuestions.push({q:q,kind:item[0],label:cleanLabel(set.label||"")});
+      });
+    });
+  });
+  return soloQuestions;
+}
+function startSoloPractice(){
+  var name=activeName();
+  if(!name){
+    banner("homeBanner","Type your name first, so your practice progress saves under your own profile.","error");
+    showScreen("home"); selectHomeTab("questions",{save:false}); $("myName").focus(); return;
+  }
+  if(checkLanguage(name).bad){ issueWarningFor(null); return; }
+  getProfile(name,true); rememberProfile(name); unlockAudio();
+  var stage=$("soloStage"); stage.hidden=false;
+  stage.innerHTML="<div class='announce'>Loading questions<small>One moment.</small></div>";
+  loadData().then(function(){
+    buildSoloQuestions();
+    var p=soloProfile(true);
+    if(p.soloPractice.done>=soloQuestions.length||p.soloPractice.idx>=soloQuestions.length){
+      p.soloPractice={idx:0,done:0,correct:0,totalMs:0}; saveProfileStore();
+    }
+    var from=p.soloPractice.idx;
+    var to=Math.min(soloQuestions.length,from+SOLO_SESSION_QUESTIONS);
+    soloSession={queue:[],pos:0,redo:[],phase:"main",attempts:0,buzzed:false,
+      sessionCorrect:0,sessionDone:0,from:from,to:to};
+    for(var i=from;i<to;i++) soloSession.queue.push(i);
+    renderSoloPracticeHome(); renderSoloQuestion();
+    stage.scrollIntoView({behavior:"smooth",block:"start"});
+  }).catch(function(){
+    stage.innerHTML="<div class='announce'>Questions did not load<small>Check your connection and tap Start practicing again.</small></div>";
+  });
+}
+function stopSoloReading(){
+  if(soloRevealTimer){ clearInterval(soloRevealTimer); soloRevealTimer=null; }
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+}
+function soloWordsHtml(q,shown){
+  return q.text.split(/\s+/).map(function(w,i){
+    return "<span class='w"+(i<shown?" on":"")+(i===shown-1?" now":"")+"'>"+esc(w)+"</span>";
+  }).join(" ");
+}
+function renderSoloQuestion(){
+  var p=soloProfile(true); if(!p||!soloQuestions||!soloSession) return;
+  var sp=p.soloPractice, stage=$("soloStage"); stage.hidden=false;
+  stopSoloReading();
+  if(soloSession.pos>=soloSession.queue.length){
+    if(soloSession.phase==="main"&&soloSession.redo.length){
+      soloSession.phase="redo"; soloSession.queue=soloSession.redo.slice();
+      soloSession.redo=[]; soloSession.pos=0;
+      stage.innerHTML="<div class='announce'>Redo your misses<small>"+
+        soloSession.queue.length+" question"+(soloSession.queue.length===1?"":"s")+
+        " from this session "+(soloSession.queue.length===1?"comes":"come")+" back now. Get each one right to finish.</small></div>"+
+        "<div class='big-actions'><button class='btn gold' id='soloRedoBtn' type='button'>Start redo</button></div>";
+      $("soloRedoBtn").onclick=renderSoloQuestion;
+      renderSoloPracticeHome(); return;
+    }
+    if(soloSession.phase==="redo"&&soloSession.redo.length){
+      soloSession.queue=soloSession.redo.slice(); soloSession.redo=[]; soloSession.pos=0;
+      renderSoloQuestion(); return;
+    }
+    soloCurrent=null;
+    var allDone=sp.done>=soloQuestions.length;
+    stage.innerHTML="<div class='announce'>"+(allDone?"You finished every question":"Session finished")+
+      "<small>"+soloSession.sessionCorrect+" correct out of "+soloSession.sessionDone+
+      " this session. Overall: "+sp.done.toLocaleString()+" of "+soloQuestions.length.toLocaleString()+
+      " done. "+esc(soloEstimateText(sp))+"</small></div>"+
+      "<div class='big-actions'><button class='btn gold' id='soloAgainBtn' type='button'>"+
+      (allDone?"Start again":"Next 25 pairs")+"</button></div>";
+    $("soloAgainBtn").onclick=startSoloPractice;
+    renderSoloPracticeHome(); return;
+  }
+  var qIndex=soloSession.queue[soloSession.pos];
+  soloCurrent=soloQuestions[qIndex]; soloCurrent.index=qIndex;
+  soloAnswered=false; soloShownAt=Date.now();
+  soloSession.attempts=0; soloSession.buzzed=false;
+  var q=soloCurrent.q, words=q.text.split(/\s+/).length;
+  var inRedo=soloSession.phase==="redo";
+  var html="<div class='practice-meta'>"+(inRedo?"Redo miss ":"")+
+    "Question "+(sp.done+(inRedo?0:1)).toLocaleString()+" of "+soloQuestions.length.toLocaleString()+
+    " · "+esc(soloCurrent.kind==="bonus"?"Bonus":"Toss-up")+" · "+esc(q.cat)+
+    (soloCurrent.label?" · "+esc(soloCurrent.label):"")+
+    " · session "+(soloSession.sessionDone+(inRedo?0:1))+" of "+(soloSession.to-soloSession.from)+"</div>"+
+    "<div class='solo-progress' aria-hidden='true'><i style='width:"+
+      Math.min(100,100*sp.done/soloQuestions.length)+"%'></i></div>"+
+    "<div class='question' id='soloQuestionText'>"+soloWordsHtml(q,0)+"</div>"+
+    "<div id='soloChoices'></div>"+
+    "<div class='buzz-zone'><button class='buzz-btn' id='soloBuzzBtn' type='button'>BUZZ</button>"+
+    "<p class='buzz-hint' id='soloBuzzHint'>Listen, then buzz when you know it. No one else can beat you to it.</p></div>"+
+    "<div class='answer-box' id='soloAnswerBox' hidden><h3>"+
+      (q.fmt==="mc"?"Tap a choice, or say or type W, X, Y, or Z":"Say or type your answer")+
+      " <span id='soloAttempts' style='color:var(--muted)'></span></h3>"+
+    "<form class='answer-row' id='soloForm'>"+
+    "<button type='button' class='mic-btn' id='soloMicBtn'>"+MIC_SVG+"<span>Voice</span></button>"+
+    "<input type='text' id='soloInput' maxlength='160' placeholder='Your answer' autocomplete='off'>"+
+    "<button class='btn gold' type='submit'>Check</button></form>"+
+    "<div class='voice-status' id='soloVoiceStatus' aria-live='polite'></div></div>"+
+    "<div id='soloFeedback' aria-live='polite'></div>"+
+    "<div class='big-actions'><button class='btn ghost' id='soloFullBtn' type='button'>Show full question</button>"+
+    "<button class='btn ghost' id='soloPromptBtn' type='button'>Prompt</button>"+
+    "<button class='btn ghost' id='soloSkipBtn' type='button'>Skip</button></div>";
+  stage.innerHTML=html;
+  $("soloBuzzBtn").onclick=function(){ buzzSolo(); };
+  $("soloFullBtn").onclick=function(){ buzzSolo(true); };
+  $("soloPromptBtn").onclick=function(){ promptSolo(); };
+  $("soloSkipBtn").onclick=function(){ finishSolo(false,true); };
+  $("soloForm").onsubmit=function(ev){
+    ev.preventDefault();
+    var v=$("soloInput").value.trim(); if(v) submitSolo(v);
+  };
+  $("soloMicBtn").onclick=function(){ soloVoice(q); };
+  /* Read aloud, revealing words as it goes. TTS rate is
+     matched roughly by the reveal timer; buzz stops both. */
+  var shown=0;
+  var reveal=function(){
+    shown=Math.min(words,shown+1);
+    var el=$("soloQuestionText"); if(el) el.innerHTML=soloWordsHtml(q,shown);
+    if(shown>=words&&soloRevealTimer){ clearInterval(soloRevealTimer); soloRevealTimer=null;
+      var hint=$("soloBuzzHint"); if(hint&&!soloSession.buzzed) hint.textContent="Full question read. Buzz when you are ready to answer."; }
+  };
+  reveal();
+  soloRevealTimer=setInterval(reveal,340);
+  try{
+    if(window.speechSynthesis){
+      speechSynthesis.cancel();
+      var u=new SpeechSynthesisUtterance(q.text); u.rate=1.05;
+      speechSynthesis.speak(u);
+    }
+  }catch(e){}
+}
+function buzzSolo(showFull){
+  if(!soloCurrent||soloAnswered) return;
+  stopSoloReading();
+  soloSession.buzzed=true;
+  var q=soloCurrent.q;
+  $("soloQuestionText").innerHTML=soloWordsHtml(q,q.text.split(/\s+/).length);
+  if(q.fmt==="mc"&&q.choices){
+    $("soloChoices").innerHTML="<div class='choices'>"+"WXYZ".split("").map(function(L,i){
+      return "<button type='button' class='choice' data-solo-choice='"+L+"'>"+
+        "<span class='letter'>"+L+"</span><span>"+esc(q.choices[i]||"")+"</span></button>";
+    }).join("")+"</div>";
+    document.querySelectorAll("[data-solo-choice]").forEach(function(btn){
+      btn.onclick=function(){ submitSolo(btn.getAttribute("data-solo-choice")); };
+    });
+  }
+  $("soloBuzzBtn").disabled=true;
+  $("soloBuzzBtn").textContent="BUZZED";
+  $("soloBuzzHint").textContent=showFull?"Full question shown. Answer when ready.":"You buzzed. Answer when ready, up to 3 tries.";
+  $("soloAnswerBox").hidden=false;
+  updateSoloAttempts();
+  var input=$("soloInput"); if(input&&window.innerWidth>700) input.focus();
+}
+function updateSoloAttempts(){
+  var el=$("soloAttempts"); if(!el) return;
+  var left=3-soloSession.attempts;
+  el.textContent="("+left+" tr"+(left===1?"y":"ies")+" left)";
+}
+function promptSolo(){
+  if(!soloCurrent||soloAnswered) return;
+  if(!soloSession.buzzed) buzzSolo(true);
+  var q=soloCurrent.q;
+  var ans=String(q.answerText||q.answer||"").split("(")[0].trim();
+  var hint=q.fmt==="mc" ? "Prompt: think about which choice fits "+q.cat+"."
+    : "Prompt: it starts with "+(ans?ans.charAt(0).toUpperCase():"?")+
+      " and is "+ans.replace(/\s+/g,"").length+" letters or numbers long.";
+  $("soloFeedback").innerHTML="<div class='result-banner'>"+esc(hint)+" Try again.</div>";
+  var input=$("soloInput"); if(input) input.focus();
+}
+function submitSolo(value){
+  if(soloAnswered||!soloCurrent) return;
+  if(!soloSession.buzzed) buzzSolo(true);
+  var p=soloProfile(true); if(!p) return;
+  if(value&&!guardTextFor(p.name,value,"answer")) return;
+  var q=soloCurrent.q, verdict;
+  if(q.fmt==="mc"){
+    verdict=mcLetterFrom(value,q)===q.answer?"correct":"wrong";
+  }else{
+    verdict=judgeShortSmart(q,value);
+  }
+  if(verdict==="correct"){ finishSolo(true,false); return; }
+  if(verdict==="near"){
+    /* Close: prompt, and it does not use up a try. */
+    $("soloFeedback").innerHTML="<div class='result-banner'>Prompt: you are close. "+
+      "Say it more exactly, or give the full name.</div>";
+    var input=$("soloInput"); if(input){ input.select(); input.focus(); }
+    return;
+  }
+  soloSession.attempts++;
+  updateSoloAttempts();
+  if(soloSession.attempts>=3){ finishSolo(false,false); return; }
+  $("soloFeedback").innerHTML="<div class='result-banner bad'>Not yet. "+
+    (3-soloSession.attempts)+" tr"+((3-soloSession.attempts)===1?"y":"ies")+" left.</div>";
+  var input2=$("soloInput"); if(input2){ input2.select(); input2.focus(); }
+}
+function finishSolo(correct,skipped){
+  if(soloAnswered||!soloCurrent) return;
+  soloAnswered=true; stopSoloReading();
+  var p=soloProfile(true); if(!p) return;
+  var q=soloCurrent.q, sp=p.soloPractice, inRedo=soloSession.phase==="redo";
+  if(!inRedo){
+    sp.done++; sp.idx=Math.max(sp.idx,soloCurrent.index+1);
+    if(correct) sp.correct++;
+    sp.totalMs+=Math.min(5*60000,Math.max(1000,Date.now()-soloShownAt));
+    soloSession.sessionDone++;
+    if(correct) soloSession.sessionCorrect++;
+    p.stats.answered++;
+    var cat=p.stats.byCat[q.cat]||(p.stats.byCat[q.cat]={a:0,c:0});
+    cat.a++; if(correct){ p.stats.correct++; cat.c++; }
+  }
+  if(correct){
+    /* Cleared in redo: take it out of Practice My Misses. */
+    var id=missIdOf(q);
+    p.misses=p.misses.filter(function(m){return m.id!==id;});
+    if(inRedo) p.cleared=(p.cleared||0)+1;
+  }else{
+    addMissToProfile(p,{q:q,kind:soloCurrent.kind,packetLabel:soloCurrent.label});
+    soloSession.redo.push(soloCurrent.index);
+  }
+  saveProfileStore();
+  var fb=$("soloFeedback");
+  fb.innerHTML="<div class='result-banner "+(correct?"good":"bad")+"'>"+
+    (correct?"Correct. ":skipped?"Skipped. It will redo at the end of this session. ":"Not quite. It will redo at the end of this session. ")+
+    "The answer is <span class='ans'>"+esc(answerDisplay(q))+"</span>.</div>"+
+    "<p style='font-weight:700;color:var(--muted)'>"+sp.done.toLocaleString()+" of "+
+    soloQuestions.length.toLocaleString()+" done. "+esc(soloEstimateText(sp))+"</p>"+
+    "<div class='big-actions'><button class='btn gold' id='soloNextBtn' type='button'>Next question</button></div>";
+  ["soloFullBtn","soloPromptBtn","soloSkipBtn","soloBuzzBtn"].forEach(function(id){
+    var b=$(id); if(b) b.disabled=true;
+  });
+  document.querySelectorAll("[data-solo-choice]").forEach(function(b){ b.disabled=true; });
+  $("soloNextBtn").onclick=function(){ soloSession.pos++; renderSoloQuestion(); };
+  $("soloNextBtn").focus();
+  renderSoloPracticeHome();
+  var badge=$("practiceTabBadge");
+  if(badge){ badge.textContent=p.misses.length?p.misses.length:""; badge.hidden=!p.misses.length; }
+  var mc=$("missCount"); if(mc) mc.textContent=p.misses.length+(p.misses.length===1?" question":" questions");
+}
+function soloVoice(q){
+  var st=$("soloVoiceStatus"), btn=$("soloMicBtn");
+  if(soloRec){ try{ soloRec.abort(); }catch(e){} soloRec=null;
+    if(btn){ btn.classList.remove("listening"); btn.innerHTML=MIC_SVG+"<span>Voice</span>"; }
+    if(st) st.textContent="Voice stopped. Tap Voice to try again, or type it.";
+    return;
+  }
+  if(!speechRecCtor()){
+    micLastRecError="unsupported"; micRetryContext=null;
+    if(st){ st.classList.add("blocked"); st.innerHTML=micBlockedHelpHtml(); }
+    return;
+  }
+  if(micPrefFor(activeName())===null) setMicPreference(activeName(),true);
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  if(btn){ btn.classList.add("listening"); btn.innerHTML=MIC_SVG+"<span>Listening...</span>"; }
+  if(st){ st.classList.remove("blocked"); st.textContent="Listening... say your answer now. Choose Allow if your browser asks."; }
+  var submitted=false;
+  var reset=function(){ var b=$("soloMicBtn");
+    if(b){ b.classList.remove("listening"); b.innerHTML=MIC_SVG+"<span>Voice</span>"; } };
+  var rec=runSpeechRecognition({
+    onResult:function(heard,finals){
+      var input=$("soloInput"); if(input&&heard) input.value=heard;
+      if(!finals||submitted) return;
+      submitted=true; soloRec=null; reset();
+      var chosen=finals[0];
+      if(q.fmt==="mc"){ for(var k=0;k<finals.length;k++){ if(mcLetterFrom(finals[k],q)){ chosen=finals[k]; break; } } }
+      submitSolo(parseVoiceAnswer(chosen,q));
+    },
+    onError:function(kind){
+      soloRec=null; reset(); if(submitted) return;
+      var st2=$("soloVoiceStatus"); if(!st2) return;
+      if(kind==="no-speech"){
+        st2.classList.remove("blocked");
+        st2.textContent="The mic listened, but I did not hear an answer. Tap Voice and try again, or type it.";
+        return;
+      }
+      st2.classList.add("blocked"); st2.innerHTML=micBlockedHelpHtml();
+    },
+    onDone:function(){ if(soloRec===rec){ soloRec=null; reset(); } }
+  });
+  soloRec=submitted?null:rec;
 }
 
 /* ---------------- practice mode ----------------
