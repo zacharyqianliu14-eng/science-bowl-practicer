@@ -2052,11 +2052,13 @@ function renderSoloQuestion(){
       var hint=$("soloBuzzHint"); if(hint&&!soloSession.buzzed) hint.textContent="Full question read. Buzz when you are ready to answer."; }
   };
   reveal();
-  soloRevealTimer=setInterval(reveal,340);
+  var spokenWords=spokenMathText(q.text).split(/\s+/).filter(Boolean).length;
+  var revealMs=Math.max(300,Math.min(650,340*spokenWords/Math.max(1,words)));
+  soloRevealTimer=setInterval(reveal,revealMs);
   try{
     if(window.speechSynthesis){
       speechSynthesis.cancel();
-      var u=new SpeechSynthesisUtterance(q.text); u.rate=1.05;
+      var u=new SpeechSynthesisUtterance(spokenMathText(q.text)); u.rate=1.05;
       speechSynthesis.speak(u);
     }
   }catch(e){}
@@ -2665,6 +2667,204 @@ function confetti(){
    phrase chunks; a chunk's first word appears when that chunk
    STARTS speaking, and later words advance on speech boundary
    events or a deliberately lagging timer, never ahead.       */
+/* Spoken form of a question. Display text is never changed.
+   Numbers must reach the voice as one number: spaced digits in
+   the source data ("y = 3 4 x") combine to 34 so the voice says
+   thirty-four, not three four with a pause between. Decimals,
+   fractions, exponents and operators become spoken words. */
+function spokenOrdinal(n){
+  var words={2:"squared",3:"cubed",4:"to the fourth power",5:"to the fifth power",
+    6:"to the sixth power",7:"to the seventh power",8:"to the eighth power",
+    9:"to the ninth power",10:"to the tenth power",11:"to the eleventh power",
+    12:"to the twelfth power",13:"to the thirteenth power",14:"to the fourteenth power",
+    15:"to the fifteenth power",16:"to the sixteenth power",17:"to the seventeenth power",
+    18:"to the eighteenth power",19:"to the nineteenth power",20:"to the twentieth power"};
+  return words[n]||("to the "+n+" power");
+}
+function stripTrailingMath(before){
+  var parts=String(before||"").trim().split(/\s+/).filter(Boolean);
+  while(parts.length){
+    var t=parts[parts.length-1];
+    if(/^[?!.,;:]$/.test(t)||/[0-9=+\-−–—×÷\/^<>|√π∞%]/.test(t)||
+       /^[()\[\]]+$/.test(t)||/^[a-zA-Z]$/.test(t)||
+       /^(log|ln|sin|cos|tan|sqrt)$/i.test(t)||/^[a-zA-Z][0-9]+$/.test(t)||
+       /^[0-9]+[a-zA-Z]+$/.test(t)||/^\([^)]*$/.test(t)||/^[^()]*\)$/.test(t))
+      parts.pop();
+    else break;
+  }
+  return parts.join(" ");
+}
+function spokenMathText(input){
+  var s=String(input==null?"":input);
+  if(s.normalize) s=s.normalize("NFKC");
+  s=s.replace(/[\uE000-\uF8FF]/g," ").replace(/\u2044/g,"/");
+  /* "(read as: ...)" and "[y equals ...]" annotations: speak the
+     annotation once, drop the mangled math it explains. A pure
+     pronunciation note is dropped instead. */
+  var ann;
+  while((ann=/[\(\[]read as:\s*([^\)\]]+)[\)\]]/i.exec(s))){
+    var read=ann[1].trim(), beforeAll=s.slice(0,ann.index), afterAll=s.slice(ann.index+ann[0].length);
+    if(!/[0-9]/.test(read)&&!/equals|over|root|absolute|quantity|parenthesis|factorial|inverse|less|greater|fraction|pi\b/i.test(read)&&
+       read.split(/\s+/).length<=3)
+      s=beforeAll+" "+afterAll;
+    else
+      s=stripTrailingMath(beforeAll)+" "+read+" "+afterAll;
+  }
+  while((ann=/\[([^\]]+)\]/.exec(s))){
+    var inside=ann[1], bAll=s.slice(0,ann.index), aAll=s.slice(ann.index+ann[0].length);
+    if(/equals|over|square root|cube root|absolute value|inverse|less than|greater than|fraction with|quantity|open parenthesis|is less|is greater/i.test(inside))
+      s=stripTrailingMath(bAll)+" "+inside+" "+aAll;
+    else
+      s=bAll+" "+aAll;
+  }
+  var unclosed=/\[([^\]]*)$/.exec(s);
+  if(unclosed){
+    if(/equals|over|root|absolute|less than|greater than/i.test(unclosed[1]))
+      s=stripTrailingMath(s.slice(0,unclosed.index))+" "+unclosed[1];
+    else s=s.slice(0,unclosed.index);
+  }
+  /* bare "Read as: ..." to the end of a choice */
+  var bare=/\bread as:\s*/i.exec(s);
+  if(bare){
+    var bBefore=s.slice(0,bare.index);
+    var bRead=s.slice(bare.index+bare[0].length)
+      .replace(/\s+-\s+/g," ").replace(/\bclosed\b/gi,"close").trim();
+    s=stripTrailingMath(bBefore)+" "+bRead;
+  }
+  /* unicode fractions, superscripts, subscripts */
+  var fracs={"½":"1/2","¼":"1/4","¾":"3/4","⅓":"1/3","⅔":"2/3","⅛":"1/8","⅜":"3/8","⅝":"5/8","⅞":"7/8"};
+  s=s.replace(/[½¼¾⅓⅔⅛⅜⅝⅞]/g,function(c){return " "+fracs[c]+" ";});
+  var sup={"⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9","⁻":"-"};
+  s=s.replace(/([0-9a-zA-Z\)])([⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+)/g,function(m,base,exp){
+    return base+"^"+exp.split("").map(function(c){return sup[c];}).join("");
+  });
+  var sub={"₀":"0","₁":"1","₂":"2","₃":"3","₄":"4","₅":"5","₆":"6","₇":"7","₈":"8","₉":"9"};
+  s=s.replace(/[₀₁₂₃₄₅₆₇₈₉]/g,function(c){return sub[c];});
+  s=s.replace(/[−–—]/g,"-").replace(/[≤≦]/g," <= ").replace(/[≥≧]/g," >= ").replace(/→/g," yields ")
+     .replace(/≠/g," != ").replace(/≈/g," approximately equal to ")
+     .replace(/∞/g," infinity ").replace(/π/g," pi ").replace(/θ/g," theta ")
+     .replace(/α/g," alpha ").replace(/β/g," beta ").replace(/Δ/g," delta ")
+     .replace(/λ/g," lambda ").replace(/μ/g," mu ").replace(/Ω/g," omega ")
+     .replace(/°\s*C\b/g," degrees Celsius ").replace(/°\s*F\b/g," degrees Fahrenheit ").replace(/[°º]/g," degrees ").replace(/′/g," prime ");
+  /* inverse trig before exponents: sin-1, sin^-1 */
+  s=s.replace(/\b(sin|cos|tan)\s*\^?\s*-\s*1\b/gi,function(m,f){
+    return "inverse "+({sin:"sine",cos:"cosine",tan:"tangent"})[f.toLowerCase()]+" ";
+  });
+  s=s.replace(/\blog\s*([0-9]+)\b/gi,"log base $1 ");
+  s=s.replace(/\b(sin|cos|tan)\b/gi,function(m,f){
+    return {sin:"sine",cos:"cosine",tan:"tangent"}[f.toLowerCase()];
+  });
+  s=s.replace(/\b(\d{1,2})\)\s+/g,"$1, ");
+  /* spaced decimals and thousands: 2 . 0 1 -> 2.01, 1 , 000 -> 1,000 */
+  for(var i=0;i<6;i++){
+    s=s.replace(/(\d)\s*\.\s*(\d)/g,"$1.$2");
+    s=s.replace(/(\d)\s*,\s*(\d{3}\b)/g,"$1,$2");
+  }
+  s=s.replace(/(^|[\s(=])\.(\d)/g,"$10.$2");
+  /* mixed fractions first, so 1 1/2 is not combined to 11/2 */
+  s=s.replace(/\b(\d+)\s+(\d+)\s*\/\s*(\d+)\b/g,"$1 and $2 over $3");
+  /* spaced single digits combine into one number: 3 4 -> 34.
+     Not when the second digit starts a hyphenated measure
+     ("1 8-ounce") or a list marker ("1 2)"). */
+  s=s.replace(/\b(\d)\s+(\d)([a-zA-Z])\b/g,"$1$2 $3");
+  s=s.replace(/\b\d(?:\s+\d\b)+/g,function(m,off,str){
+    var after=str.slice(off+m.length);
+    if(/^[-\u2013][a-zA-Z]/.test(after)||/^\)/.test(after)) return m;
+    return m.replace(/\s+/g,"");
+  });
+  /* scientific notation flattened by the source: x 1011, x 10-6 */
+  s=s.replace(/([×x*])\s*10-(\d+)\b/g," times 10 to the negative $2 power ");
+  s=s.replace(/([×x*])\s*10(\d{1,2})\b/g,function(m,op,exp){
+    return " times 10 "+spokenOrdinal(Number(exp))+" ";
+  });
+  /* fractions: 3/4 -> 3 over 4, mixed 1 1/2 -> 1 and 1 over 2 */
+  s=s.replace(/(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)/g,"$1 over $2");
+  /* chemical formulas: H2, 2KClO3, SO4 2- spoken element by element */
+  s=s.replace(/\b(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]+\b/g,function(m){
+    if(/^(log|sin|cos|tan)/i.test(m)) return m;
+    return m.replace(/([A-Z][a-z]?|[0-9]+)/g," $1").trim();
+  });
+  s=s.replace(/(\d)([+-])(?=\s+(?:[+\-×÷=]|$)|[\s,.;:?)]|$)/g,function(m,d,sign){
+    return d+(sign==="+"?" positive":" negative");
+  });
+  /* square units before variable exponents: cm2, m3 */
+  s=s.replace(/\b(cm|mm|km|m|ft|in|yd|mi)([23])\b/g,function(m,unit,p){
+    var names={cm:"centimeters",mm:"millimeters",km:"kilometers",m:"meters",
+      ft:"feet",in:"inches",yd:"yards",mi:"miles"};
+    return (p==="2"?"square ":"cubic ")+names[unit];
+  });
+  /* exponents: x^2, 2^3, e^x, (x+2)2, x2, 3x2 */
+  s=s.replace(/([0-9a-zA-Z\)])\s*\^\s*\(?\s*(-?\d+|[a-zA-Z])\s*\)?/g,
+    function(m,base,exp){
+      if(/^-?\d+$/.test(exp)&&Number(exp)>=2)
+        return base+" "+spokenOrdinal(Number(exp))+" ";
+      if(exp==="1") return base+" ";
+      if(exp==="0") return base+" to the zero power ";
+      return base+" to the "+String(exp).replace("-","negative ")+" power ";
+    });
+  s=s.replace(/\)\s*([2-9])\b/g,function(m,p){
+    return ") "+spokenOrdinal(Number(p))+" ";
+  });
+  s=s.replace(/\b(\d*)([a-z])([2-9])\b/g,function(m,coef,v,p){
+    if(/^(log|sin|cos|tan)$/i.test(v)) return m;
+    return (coef?coef+" ":"")+v+" "+spokenOrdinal(Number(p))+" ";
+  });
+  /* roots and factorial */
+  s=s.replace(/√\s*\(?\s*([0-9]+(?:\.[0-9]+)?|[a-zA-Z])/g," square root of $1 ");
+  s=s.replace(/∛\s*\(?\s*([0-9]+|[a-zA-Z])/g," cube root of $1 ");
+  s=s.replace(/([0-9]+|[a-zA-Z])!/g,"$1 factorial ");
+  s=s.replace(/([0-9]+(?:\.[0-9]+)?)\s*%/g,"$1 percent ");
+  s=s.replace(/\$\s*([0-9]+)\.([0-9]{2})\b/g,"$1 dollars and $2 cents ");
+  s=s.replace(/\$\s*([0-9]+(?:\.[0-9]+)?)/g,"$1 dollars ");
+  /* absolute value bars around a short expression */
+  s=s.replace(/\|\s*([^|]{1,30}?)\s*\|/g," absolute value of $1 ");
+  s=s.replace(/\|/g," ");
+  /* ratio colon, but leave clock times alone */
+  s=s.replace(/\b(\d{1,2}):(\d{2})\s*(AM|PM|am|pm)\b/g,"$1 $2 $3");
+  s=s.replace(/(\d)\s*:\s*(\d)/g,"$1 to $2");
+  /* operators, attached or spaced */
+  s=s.replace(/<=/g," is less than or equal to ")
+     .replace(/>=/g," is greater than or equal to ")
+     .replace(/!=/g," is not equal to ")
+     .replace(/</g," is less than ").replace(/>/g," is greater than ")
+     .replace(/=/g," equals ").replace(/×/g," times ")
+     .replace(/÷/g," divided by ")
+     .replace(/([0-9a-zA-Z\)])\s*\*\s*(?=[0-9a-zA-Z\(])/g,"$1 times ")
+     .replace(/\*/g," ")
+     .replace(/\+/g," plus ");
+  /* minus between operands, negative elsewhere */
+  s=s.replace(/(^|\s)([0-9]+(?:\.[0-9]+)?|[a-zA-Z]|\)|squared|cubed|power|percent|factorial|pi|infinity)\s*-\s*(?=[0-9\(]|[a-zA-Z]\b)/g,"$1$2 minus ");
+  s=s.replace(/(^|[\s(=,])-\s*(?=[0-9a-zA-Z\(])/g,"$1negative ");
+  s=s.replace(/\s+-\s+/g," ").replace(/(^|\s)-(?=\s|$)/g,"$1");
+  s=s.replace(/\//g," over ");
+  s=s.replace(/([a-zA-Z])_([0-9a-zA-Z]+)/g,"$1 sub $2 ");
+  /* parentheses that hold math are spoken; prose ones pause */
+  s=s.replace(/\(([^)]*)\)/g,function(m,inside){
+    if(/[0-9]|equals|plus|minus|times|over|negative/.test(inside))
+      return " open parenthesis "+inside+" close parenthesis ";
+    return ", "+inside+", ";
+  });
+  s=s.replace(/[()]/g," ");
+  /* juxtaposition: 3x -> 3 x, xy -> x y, H2O -> H 2 O */
+  s=s.replace(/\b(xy|yz|xz|prt|mx|pq)\b/g,function(m){
+    return m.split("").join(" ");
+  });
+  s=s.replace(/([0-9])([a-zA-Z])/g,function(m,d,l,off,str){
+    if(/^(st|nd|rd|th)\b/i.test(str.slice(off+1))) return m;
+    return d+" "+l;
+  });
+  s=s.replace(/\b(?=[A-Za-z]*[0-9])[A-Z][A-Za-z0-9]*\b/g,function(m){
+    if(!/[0-9]/.test(m)) return m;
+    return m.replace(/([A-Z])(?=[A-Z0-9])/g,"$1 ")
+            .replace(/([a-z])(?=[0-9])/g,"$1 ")
+            .replace(/([0-9])(?=[A-Z])/g,"$1 ");
+  });
+  s=s.replace(/\b(plus|minus|times|equals)(\s+\1\b)+/g,"$1");
+  s=s.replace(/\b(plus|minus|times)\s+equals\b/g,"equals")
+     .replace(/\bequals\s+(plus|minus|times)\b/g,"equals");
+  s=s.replace(/\s+/g," ").replace(/\s+([,.;:!?])/g,"$1").trim();
+  return s;
+}
 function scriptTokens(q){
   var toks=q.text.split(/\s+/).filter(Boolean).map(function(w){return {t:w,kind:"q"};});
   if(q.fmt==="mc"&&q.choices){
@@ -2676,13 +2876,14 @@ function scriptTokens(q){
   return toks;
 }
 function speakText(tokens){
-  return tokens.map(function(t){return t.t;}).join(" ")
-    .replace(/\[read as:\s*([^\]]+)\]/gi,"$1")
-    .replace(/\[[^\]]*\]/g," ")
-    .replace(/\^/g," to the ").replace(/_/g," ").replace(/\s+/g," ").trim();
+  return spokenMathText(tokens.map(function(t){return t.t;}).join(" "));
+}
+function spokenWordWeight(tok){
+  var w=spokenMathText(tok.t).split(/\s+/).filter(Boolean).length;
+  return Math.max(1,w);
 }
 function wordMs(tok,rate){
-  var ms=(tok.t.length+1)/15*1000/rate;
+  var ms=(spokenMathText(tok.t).length+1)/15*1000/rate;
   if(/[.!?]$/.test(tok.t)) ms+=260/rate; else if(/[,;:]$/.test(tok.t)) ms+=130/rate;
   return Math.max(120,ms);
 }
@@ -2721,11 +2922,21 @@ function startReveal(q,delayMs,voice,rate){
   reveal.tokens=scriptTokens(q); reveal.count=0; setRevealCount(0);
   var begin=function(){
     if(!voice||!window.speechSynthesis){ timedReveal(rate,0); return; }
-    /* build chunks of <=3 words, breaking at punctuation */
-    var chunks=[],cur=[];
+    /* Phrase chunks for reveal sync. Never break inside a math
+       expression or annotation: a break between "equals" and
+       "34", or between the digits of a number, is exactly the
+       pause that made math questions sound split apart. */
+    var chunks=[],cur=[],depth=0;
+    var mathy=function(t){ return !!t&&/[0-9=+\-\u2212\u2013\u2014\u00d7\u00f7\/^<>|\u221a\u03c0%]/.test(t.t); };
     reveal.tokens.forEach(function(tok,i){
       cur.push(i);
-      if(cur.length>=3||/[.!?,;:]$/.test(tok.t)){ chunks.push(cur); cur=[]; }
+      depth+=(tok.t.match(/[\(\[]/g)||[]).length-(tok.t.match(/[\)\]]/g)||[]).length;
+      if(depth<0) depth=0;
+      var next=reveal.tokens[i+1];
+      var inMath=mathy(tok)||mathy(next)||depth>0;
+      if(depth===0&&(/[.!?;:]$/.test(tok.t)||(cur.length>=8&&!inMath))){
+        chunks.push(cur); cur=[];
+      }
     });
     if(cur.length) chunks.push(cur);
     var started=false;
@@ -2751,7 +2962,11 @@ function startReveal(q,delayMs,voice,rate){
       u.onboundary=function(ev){
         if(ev.charIndex==null) return;
         var upto=text.slice(0,ev.charIndex).split(/\s+/).filter(Boolean).length;
-        var target=idxs[Math.min(upto,idxs.length-1)]+1;
+        var acc=0,target=idxs[idxs.length-1]+1;
+        for(var k=0;k<idxs.length;k++){
+          acc+=spokenWordWeight(reveal.tokens[idxs[k]]);
+          if(upto<acc){ target=idxs[k]+1; break; }
+        }
         if(target>reveal.count) setRevealCount(target);
       };
       u.onerror=function(){ if(!started){ started=true; clearTimeout(watchdog); timedReveal(rate,reveal.count); } };
