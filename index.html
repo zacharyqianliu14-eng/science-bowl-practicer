@@ -603,7 +603,7 @@ table.stats th{background:var(--navy);color:#fff;font-size:13px;text-transform:u
     </div>
 
     <div class="rules-strip">
-      <b>Official format:</b> toss-up worth <b>4 points</b>, paired bonus worth <b>10</b>. Interrupt and miss and the other team gets <b>4 points</b> plus a full re-read. After a full read you have <b>5 seconds</b> to buzz. On the bonus your team confers for <b>20 seconds</b> and only the captain answers. Two halves, 8 minutes each at regionals. <b>Keep it respectful:</b> explicit, racist, or disrespectful language in names, chat, or answers is blocked and earns a warning. Three strikes mute your chat for the session.
+      <b>Official format:</b> toss-up worth <b>4 points</b>, paired bonus worth <b>10</b>. Interrupt and miss and the other team gets <b>4 points</b> plus a full re-read. After a full read you have <b>5 seconds</b> to buzz. On the bonus your team confers for <b>20 seconds</b> and only the captain answers. If a team answers incorrectly, their answer is shown but the correct answer stays hidden until the other team has had a turn at the same question. It is revealed only if both teams miss, or shown when a team gets it right. Two halves, 8 minutes each at regionals. <b>Keep it respectful:</b> explicit, racist, or disrespectful language in names, chat, or answers is blocked and earns a warning. Three strikes mute your chat for the session.
     </div>
 
     <footer>
@@ -1579,16 +1579,18 @@ function handleOutcome(outcome){
       if(outcome.correct){ profile.stats.correct++; cat.c++; }
       changed=true;
     }
-    var missedForMe=!outcome.correct&&p.team!=="S"&&
-      (outcome.missedTeam==="both"||p.team===outcome.missedTeam);
+    var missedTeams=outcome.missedTeams||(outcome.missedTeam?[outcome.missedTeam]:[]);
+    var missedForMe=p.team!=="S"&&outcome.q&&outcome.q.answer!==undefined&&
+      (missedTeams.indexOf("both")>=0||missedTeams.indexOf(p.team)>=0);
     if(missedForMe){ addMissToProfile(profile,outcome); changed=true; }
   });
   if(changed){ saveProfileStore(); renderProfileHome(); }
 }
-function setOutcome(kind,correct,missedTeam,answerer,q,packetLabel){
+function setOutcome(kind,correct,missedTeam,answerer,q,packetLabel,answerRevealed,missedTeams){
   if(!G) return;
   G.outcomeSeq=(G.outcomeSeq||0)+1;
   G.lastOutcome={ seq:G.outcomeSeq, kind:kind, correct:!!correct, missedTeam:missedTeam||null,
+    answerRevealed:answerRevealed!==false, missedTeams:missedTeams||(missedTeam?[missedTeam]:[]),
     answererId:answerer?answerer.id:null, answererName:answerer?answerer.name:null,
     team:answerer?answerer.team:(missedTeam==="both"?null:missedTeam),
     packetLabel:packetLabel||(G.current?G.current.packetLabel:""),
@@ -2824,8 +2826,10 @@ function snapshotFor(viewer){
     cur={ kind:G.current.kind, cat:q.cat, fmt:q.fmt, text:q.text, choices:q.choices,
       eligible:G.current.eligible, buzzedBy:G.current.buzzedBy, buzzWord:G.current.buzzWord,
       interrupt:G.current.interrupt, attempts:G.current.attempts, bonusTeam:G.current.bonusTeam||null,
-      submitted:G.current.submitted||null, packetLabel:cleanLabel(G.current.packetLabel) };
-    if(G.phase==="result"||G.phase==="halftime"||G.phase==="final"){
+      submitted:G.current.submitted||null, packetLabel:cleanLabel(G.current.packetLabel),
+      teamAttempts:G.current.teamAttempts||{A:null,B:null},
+      answerRevealed:!!G.current.answerRevealed };
+    if(G.current.answerRevealed||G.phase==="final"){
       cur.answer=q.answer; cur.answerText=q.answerText;
     }
   }
@@ -2837,7 +2841,13 @@ function snapshotFor(viewer){
     current:cur, result:G.result, chat:chat.slice(-40), log:G.log.slice(0,30),
     misses:G.phase==="final"?G.misses:[],
     standings:G.standings, matchNo:G.matchNo, coop:!!G.coop, revealSeq:G.revealSeq, revealDelay:G.revealDelay,
-    phaseEndsIn:G.phaseEndsAt?Math.max(0,G.phaseEndsAt-Date.now()):0, roomCode:roomCode, mode:mode, lastOutcome:G.lastOutcome||null };
+    phaseEndsIn:G.phaseEndsAt?Math.max(0,G.phaseEndsAt-Date.now()):0, roomCode:roomCode, mode:mode,
+    lastOutcome:(function(o){
+      if(!o||o.answerRevealed!==false) return o||null;
+      var copy={}; for(var k in o) copy[k]=o[k];
+      copy.q={cat:o.q.cat,fmt:o.q.fmt,text:o.q.text,choices:o.q.choices};
+      return copy;
+    })(G.lastOutcome) };
 }
 function broadcast(){
   enforceCoopTeams();
@@ -2908,7 +2918,7 @@ function nextQuestion(){
   var item=G.queue[G.qIndex];
   G.current={ kind:"tossup", pair:item.pair, packetLabel:item.label, q:qObj(item.pair[0]),
     eligible:"both", buzzedBy:null, buzzWord:0, interrupt:false,
-    attempts:{A:false,B:false}, submitted:null };
+    attempts:{A:false,B:false}, teamAttempts:{A:null,B:null}, answerRevealed:false, submitted:null };
   G.phase="announce"; broadcast();
   armPhase(1900,function(){ startReading("tossup","both"); });
 }
@@ -2931,7 +2941,8 @@ function afterRead(){
   }
   G.phase="buzzwindow"; broadcast();
   armPhase(5000,function(){
-    setOutcome("tossup",false,"both",null,G.current.q);
+    G.current.answerRevealed=true;
+    setOutcome("tossup",false,"both",null,G.current.q,null,true,["both"]);
     recordMiss(G.current.q,"Toss-up");
     showResult("neutral","Time! Nobody buzzed. The answer was <span class='ans'>"+esc(answerDisplay(G.current.q))+"</span>.",null);
   });
@@ -2939,6 +2950,25 @@ function afterRead(){
 function answerDisplay(q){
   if(q.fmt==="mc") return q.answer+") "+(q.answerText||"");
   return q.answerText||q.answer;
+}
+function recordTeamAttempt(team,name,submitted,correct){
+  if(!G.current.teamAttempts) G.current.teamAttempts={A:null,B:null};
+  G.current.teamAttempts[team]={name:name,submitted:submitted,correct:!!correct};
+}
+function teamAttemptsHtml(){
+  var ta=(G.current&&G.current.teamAttempts)||{};
+  return ["A","B"].filter(function(t){return ta[t];}).map(function(t){
+    var a=ta[t];
+    var shown=a.submitted, q=G.current.q;
+    if(q&&q.fmt==="mc"&&q.choices&&"WXYZ".indexOf(shown)>=0)
+      shown=shown+") "+(q.choices["WXYZ".indexOf(shown)]||"");
+    return "<br>"+esc(G.teamNames[t])+": <b>"+esc(a.name)+"</b> said \u201C"+esc(shown)+"\u201D, "+
+      (a.correct?"correct.":"incorrect.");
+  }).join("");
+}
+function missedAttemptTeams(){
+  var ta=(G.current&&G.current.teamAttempts)||{};
+  return ["A","B"].filter(function(t){return ta[t]&&!ta[t].correct;});
 }
 function recordMiss(q,label){
   G.misses.push({label:label+" · "+q.cat, text:q.text, choices:q.choices, answer:answerDisplay(q)});
@@ -3084,71 +3114,110 @@ function award(p,pts){
 function resolveTossup(correct,submitted){
   var p=playerById(G.current.buzzedBy), q=G.current.q;
   G.current.attempts[p.team]=true;
+  recordTeamAttempt(p.team,p.name,submitted,correct);
+  var other=otherTeam(p.team);
   if(correct){
-    setOutcome("tossup",true,null,p,q);
+    G.current.answerRevealed=true;
+    setOutcome("tossup",true,null,p,q,null,true,missedAttemptTeams());
     award(p,4); p.stats.correct++; p.match.correct++;
     glog(p.name+" correct (+4). Bonus to "+G.teamNames[p.team]+".");
     G.phase="result";
-    G.result={kind:"good",html:"<b>"+esc(p.name)+"</b> got it, <span class='ans'>"+esc(answerDisplay(q))+"</span>. +4 points. Bonus coming up for "+esc(G.teamNames[p.team])+"!"};
+    G.result={kind:"good",html:"<b>"+esc(p.name)+"</b> got it right!"+teamAttemptsHtml()+
+      "<br>The answer is <span class='ans'>"+esc(answerDisplay(q))+"</span>. +4 points. Bonus coming up for "+esc(G.teamNames[p.team])+"!"};
     broadcast();
     armPhase(3000,function(){ startBonus(p.team); });
     return;
   }
-  setOutcome("tossup",false,p.team,p,q);
   p.stats.wrong++; p.match.wrong++;
-  var other=otherTeam(p.team), penalty=0;
+  var penalty=0;
   if(G.current.interrupt){ G.scores[other]+=4; penalty=4; }
   glog(p.name+" missed"+(penalty?", interrupt penalty, +4 to "+G.teamNames[other]:"")+".");
   if(!G.current.attempts[other]){
+    /* First wrong: show only the submitted answer. Correct answer
+       stays hidden in banner, choices, snapshot, and outcome until
+       the other team has had its attempt. */
+    setOutcome("tossup",false,p.team,p,q,null,false,[p.team]);
     G.phase="result";
-    G.result={kind:"bad",html:"<b>"+esc(p.name)+"</b> said “"+esc(submitted)+"”, not it."+
+    G.result={kind:"bad",html:teamAttemptsHtml().replace(/^<br>/,"")+
+      "<br>The correct answer stays hidden."+
       (penalty?" Interrupt penalty: <b>+4 to "+esc(G.teamNames[other])+"</b>, and the question is re-read in full for them."
-              :" "+esc(G.teamNames[other])+" gets 5 seconds to buzz.")};
+              :" Now "+esc(G.teamNames[other])+" gets a turn at the same question, 5 seconds to buzz.")};
     broadcast();
     if(G.current.interrupt){
       armPhase(3400,function(){ startReading("tossup",other); });
     }else{
       armPhase(2600,function(){
-        G.current.eligible=other; G.current.buzzedBy=null; G.phase="buzzwindow"; broadcast();
+        G.current.eligible=other; G.current.buzzedBy=null; G.current.submitted=null; G.phase="buzzwindow"; broadcast();
         scheduleBots(5000,true);
         armPhase(5000,function(){
-          setOutcome("tossup",false,other,null,q);
+          G.current.attempts[other]=true;
+          recordTeamAttempt(other,G.teamNames[other],"(no buzz)",false);
+          G.current.answerRevealed=true;
+          setOutcome("tossup",false,other,null,q,null,true,missedAttemptTeams());
           recordMiss(q,"Toss-up");
-          showResult("neutral","No buzz from "+esc(G.teamNames[other])+". The answer was <span class='ans'>"+esc(answerDisplay(q))+"</span>.",null);
+          showResult("bad",teamAttemptsHtml().replace(/^<br>/,"")+
+            "<br>The correct answer is <span class='ans'>"+esc(answerDisplay(q))+"</span>.",null);
         });
       });
     }
     return;
   }
+  /* Both teams wrong: only now reveal. */
+  G.current.answerRevealed=true;
+  setOutcome("tossup",false,p.team,p,q,null,true,missedAttemptTeams());
   recordMiss(q,"Toss-up");
-  showResult("bad","<b>"+esc(p.name)+"</b> said “"+esc(submitted)+"”, not it."+
-    (penalty?" Interrupt penalty: <b>+4 to "+esc(G.teamNames[other])+"</b>.":"")+
-    " The answer was <span class='ans'>"+esc(answerDisplay(q))+"</span>.",null);
+  showResult("bad",teamAttemptsHtml().replace(/^<br>/,"")+
+    (penalty?"<br>Interrupt penalty: <b>+4 to "+esc(G.teamNames[other])+"</b>.":"")+
+    "<br>The correct answer is <span class='ans'>"+esc(answerDisplay(q))+"</span>.",null);
 }
 function startBonus(team){
   var item=G.queue[G.qIndex];
   G.current={ kind:"bonus", pair:item.pair, packetLabel:item.label, q:qObj(item.pair[1]),
     eligible:team, bonusTeam:team, buzzedBy:null, buzzWord:0, interrupt:false,
-    attempts:{A:false,B:false}, submitted:null };
+    attempts:{A:false,B:false}, teamAttempts:{A:null,B:null}, answerRevealed:false, submitted:null };
   G.result=null; G.phase="bonusAnnounce"; broadcast();
   armPhase(1900,function(){ startReading("bonus",team); });
 }
 function resolveBonus(correct,submitted){
   var q=G.current.q, team=G.current.bonusTeam, cap=captainOf(team);
   clearPhaseTimer(); clearBotTimers();
+  G.current.attempts[team]=true;
+  recordTeamAttempt(team,cap?cap.name:G.teamNames[team],submitted,correct);
+  var other=otherTeam(team);
   if(correct){
-    setOutcome("bonus",true,null,cap,q);
+    G.current.answerRevealed=true;
+    setOutcome("bonus",true,null,cap,q,null,true,missedAttemptTeams());
     G.scores[team]+=10;
     if(cap){ cap.stats.bonus++; cap.match.bonus++; cap.stats.points+=10; cap.match.points+=10; }
     glog(G.teamNames[team]+" bonus correct (+10).");
-    showResult("good","Bonus correct: <span class='ans'>"+esc(answerDisplay(q))+"</span>. <b>+10 to "+esc(G.teamNames[team])+"</b>!",null);
-  }else{
-    setOutcome("bonus",false,team,cap,q);
-    recordMiss(q,"Bonus ("+G.teamNames[team]+")");
-    glog(G.teamNames[team]+" bonus missed.");
-    showResult("bad","Bonus missed"+(submitted&&submitted!=="(time)"?", captain said “"+esc(submitted)+"”":"")+
-      ". The answer was <span class='ans'>"+esc(answerDisplay(q))+"</span>. No points.",null);
+    showResult("good","<b>"+esc(G.teamNames[team])+"</b> got it right!"+teamAttemptsHtml()+
+      "<br>The answer is <span class='ans'>"+esc(answerDisplay(q))+"</span>. <b>+10 to "+esc(G.teamNames[team])+"</b>!",null);
+    return;
   }
+  var otherHasTeam=G.players.some(function(x){return x.team===other;});
+  if(!G.current.attempts[other]&&otherHasTeam){
+    /* First bonus team wrong: hide answer, opponent gets same bonus. */
+    setOutcome("bonus",false,team,cap,q,null,false,[team]);
+    glog(G.teamNames[team]+" bonus missed. "+G.teamNames[other]+" gets a turn, answer hidden.");
+    G.phase="result";
+    G.result={kind:"bad",html:teamAttemptsHtml().replace(/^<br>/,"")+
+      "<br>The correct answer stays hidden. Now "+esc(G.teamNames[other])+
+      " gets a turn at the same bonus, captain answers after conferring."};
+    broadcast();
+    armPhase(3200,function(){
+      G.current.bonusTeam=other; G.current.eligible=other; G.current.submitted=null;
+      G.result=null; G.phase="confer"; broadcast();
+      scheduleBotBonus();
+      armPhase(20000,function(){ resolveBonus(false,"(time)"); });
+    });
+    return;
+  }
+  G.current.answerRevealed=true;
+  setOutcome("bonus",false,team,cap,q,null,true,missedAttemptTeams());
+  recordMiss(q,"Bonus");
+  glog(G.teamNames[team]+" bonus missed.");
+  showResult("bad",teamAttemptsHtml().replace(/^<br>/,"")+
+    "<br>The correct answer is <span class='ans'>"+esc(answerDisplay(q))+"</span>. No points.",null);
 }
 function finishMatch(){
   clearPhaseTimer(); clearBotTimers();
@@ -3187,7 +3256,8 @@ function hostSkip(){
   if(!G||!G.current) return;
   clearPhaseTimer(); clearBotTimers(); G.paused=false;
   glog("Question skipped by host.");
-  showResult("neutral","Skipped. The answer was <span class='ans'>"+esc(answerDisplay(G.current.q))+"</span>.",null);
+  recordMiss(G.current.q,G.current.kind==="bonus"?"Bonus":"Toss-up");
+  showResult("neutral","Skipped by the host. The correct answer stays hidden, it will be in the miss review at the end.",null);
 }
 function hostNext(){
   if(!G) return;
@@ -3430,8 +3500,11 @@ function renderGame(){
       var canAnswerMC=choiceEnabled();
       $("choices").innerHTML="WXYZ".split("").map(function(L,i){
         var cls="choice";
-        if((S.phase==="result")&&c.answer===L) cls+=" correct";
-        if(c.submitted===L&&S.phase==="result"&&c.answer!==L) cls+=" wrongpick";
+        /* Highlight correct choice only after answer is revealed:
+           a correct attempt, or both teams wrong. Never after one wrong. */
+        if(S.phase==="result"&&c.answerRevealed&&c.answer===L) cls+=" correct";
+        var picks=["A","B"].map(function(t){return c.teamAttempts&&c.teamAttempts[t]?c.teamAttempts[t].submitted:null;});
+        if(S.phase==="result"&&picks.indexOf(L)>=0&&!(c.answerRevealed&&c.answer===L)) cls+=" wrongpick";
         return "<button type='button' class='"+cls+"' id='choice-"+L+"' data-choice='"+L+"' "+(canAnswerMC?"":"disabled")+">"+
           "<span class='letter'>"+L+"</span><span>"+esc(c.choices[i]||"")+"</span></button>";
       }).join("");
@@ -3513,7 +3586,7 @@ function renderAnswerArea(){
   if(S.phase==="judging"){
     if(mode==="host"){
       area.innerHTML="<div class='answer-box'><h3>Close call: host, you judge</h3>"+
-        "<p style='line-height:1.55;margin:0 0 12px'>Submitted: <b>“"+esc(c.submitted||"")+"”</b><br>Correct answer: <b>"+esc(G.current.q.answerText)+"</b></p>"+
+        "<p style='line-height:1.55;margin:0 0 12px'>Submitted: <b>“"+esc(c.submitted||"")+"”</b><br>The correct answer stays hidden until both teams have had a turn, so it is not shown here either.</p>"+
         "<div style='display:flex;gap:9px;flex-wrap:wrap'><button class='btn teal' id='judgeYes'>Accept it</button>"+
         "<button class='btn red' id='judgeNo'>Not correct</button></div></div>";
       $("judgeYes").onclick=function(){ clearPhaseTimer(); if(G.current.judgingBonus) resolveBonus(true,c.submitted); else resolveTossup(true,c.submitted); };
