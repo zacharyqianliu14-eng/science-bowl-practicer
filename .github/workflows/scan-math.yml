@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Decode and scan v3
+      - name: Decode and scan v4
         run: |
           python3 - <<'PY'
           import re, base64, zlib, gzip
@@ -20,40 +20,27 @@ jobs:
                   try: return fn(raw).decode('utf-8','ignore')
                   except Exception: pass
               return raw.decode('utf-8','ignore')
-          texts = []
+          texts=[]
           for b in blobs:
-              t = dec(b)
+              t=dec(b)
               if t not in texts: texts.append(t)
-          data = max(texts, key=len)
-          print('data chars', len(data))
-          stripped = re.sub(r'base64,[A-Za-z0-9+/=]+', 'base64,BLOB', html)
-          print('html without blobs chars', len(stripped))
-          print('--- inline lines with replace/clean/superscript/fraction ---')
+          data=max(texts,key=len)
+          print('data chars',len(data))
+          print('--- A: x10 negative concat ---')
+          for m in re.finditer(r'[x\u00d7]\s*10-\d+', data):
+              print(repr(m.group(0)), data[max(0,m.start()-90):m.start()+90].replace(chr(10),' ')[:180])
+          print('--- B: x10 concat exponent (exp not starting 0) ---')
           n=0
-          for line in stripped.splitlines():
-              low=line.lower()
-              if ('replace(' in line or 'clean' in low or 'superscript' in low or 'fraction' in low) and len(line.strip())>0:
-                  print(line.strip()[:320]); n+=1
-                  if n>=60: break
-          print('inline shown', n)
-          print('--- precise exponent patterns in data ---')
-          pats = {
-           'caret 10^digit': r'10\^\d',
-           'caret any': r'\^',
-           'x10- negative concat': r'[x\u00d7]\s*10-\d+',
-           'x10 concat exponent token': r'[x\u00d7]\s*10\d{1,2}(?!\d)',
-           'x 10^': r'[x\u00d7]\s*10\^',
-          }
-          for label, pat in pats.items():
-              ms=list(re.finditer(pat, data))
-              print(label, len(ms))
-              for m in ms[:40]:
-                  print('   ', data[max(0,m.start()-100):m.start()+100].replace(chr(10),' ')[:200])
-          print('--- garbled exponential simplify full entry ---')
-          idx = data.find('exponential form, simplify')
-          print('idx', idx)
-          if idx>=0: print(data[max(0,idx-200):idx+700].replace(chr(10),' '))
-          print('--- other suspicious: digit space digit in math-ish ---')
-          for m in list(re.finditer(r'\b\d+\s+\d+\s+\d+\b', data))[:10]:
-              print('   ', data[max(0,m.start()-120):m.start()+120].replace(chr(10),' ')[:240])
+          for m in re.finditer(r'[x\u00d7]\s*10([1-9]\d?)(?!\d)', data):
+              print(repr(m.group(0)), data[max(0,m.start()-90):m.start()+90].replace(chr(10),' ')[:180]); n+=1
+          print('B count', n)
+          print('--- C: caret all ---')
+          for m in re.finditer(r'\^', data):
+              print(data[max(0,m.start()-90):m.start()+90].replace(chr(10),' ')[:180])
+          print('--- D: x 10^ caret form ---')
+          for m in re.finditer(r'[x\u00d7]\s*10\^[^ ,\"]*', data):
+              print(repr(m.group(0)), data[max(0,m.start()-90):m.start()+90].replace(chr(10),' ')[:180])
+          print('--- E: garbled entry full ---')
+          idx=data.find('exponential form, simplify')
+          print(data[max(0,idx-100):idx+800].replace(chr(10),' ') if idx>=0 else 'not found')
           PY
