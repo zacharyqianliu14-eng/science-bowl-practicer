@@ -11,11 +11,25 @@ jobs:
       - name: Fix exponent notation in question data
         run: |
           python3 - <<'PY'
-          import re, base64, zlib, json
+          import re, base64, zlib, gzip, json
           html = open('index.html', encoding='utf-8').read()
           blobs = re.findall(r'base64,([A-Za-z0-9+/=]+)', html)
           blob = max(blobs, key=len)
-          text = zlib.decompress(base64.b64decode(blob)).decode('utf-8')
+          raw = base64.b64decode(blob)
+          print('raw bytes', len(raw), 'head hex', raw[:8].hex())
+          fmt = None
+          text = None
+          for name, fn in [('zlib', lambda b: zlib.decompress(b)), ('gzip', lambda b: gzip.decompress(b)), ('rawdeflate', lambda b: zlib.decompress(b, -15))]:
+              try:
+                  text = fn(raw).decode('utf-8')
+                  fmt = name
+                  break
+              except Exception as e:
+                  print(name, 'failed', str(e)[:60])
+          if text is None:
+              text = raw.decode('utf-8')
+              fmt = 'plain'
+          print('format', fmt, 'chars', len(text))
           sup = str.maketrans('0123456789-/.', '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b\u2044\u00b7')
           def S(s): return s.translate(sup)
           counts = {}
@@ -32,9 +46,17 @@ jobs:
           print('json ok, top-level type:', type(obj).__name__)
           for probe in ['1011', '10^', '125/1000']:
               print(probe, 'remaining:', text.count(probe))
-          for probe in ['10\u00b9\u00b9', '10\u207b\u00b3\u00b9']:
-              print('superscript probe', probe, 'count:', text.count(probe))
-          newblob = base64.b64encode(zlib.compress(text.encode('utf-8'), 9)).decode()
+          data = text.encode('utf-8')
+          if fmt == 'zlib':
+              enc = zlib.compress(data, 9)
+          elif fmt == 'gzip':
+              enc = gzip.compress(data, 9)
+          elif fmt == 'rawdeflate':
+              co = zlib.compressobj(9, zlib.DEFLATED, -15)
+              enc = co.compress(data) + co.flush()
+          else:
+              enc = data
+          newblob = base64.b64encode(enc).decode()
           assert blob in html
           html2 = html.replace(blob, newblob)
           open('index.html','w',encoding='utf-8').write(html2)
