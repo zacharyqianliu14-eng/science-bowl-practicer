@@ -8,61 +8,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Decode and scan
+      - name: Decode and scan v2
         run: |
           python3 - <<'PY'
           import re, base64, zlib, gzip
           html = open('index.html', encoding='utf-8', errors='ignore').read()
-          print('index.html chars:', len(html))
           blobs = re.findall(r'base64,([A-Za-z0-9+/=]+)', html)
-          print('base64 blobs:', len(blobs), 'sizes:', [len(b) for b in blobs[:5]])
-          blob = max(blobs, key=len) if blobs else ''
-          raw = base64.b64decode(blob)
-          print('decoded bytes:', len(raw), 'head:', raw[:60])
-          text = None
-          for name, fn in [('zlib', zlib.decompress), ('gzip', gzip.decompress)]:
-              try:
-                  text = fn(raw).decode('utf-8', 'ignore')
-                  print('decompressed with', name, 'chars:', len(text))
-                  break
-              except Exception as e:
-                  print(name, 'failed:', str(e)[:80])
-          if text is None:
-              text = raw.decode('utf-8', 'ignore')
-              print('plain text chars:', len(text))
-          open('/tmp/app.js','w',encoding='utf-8').write(text)
-          print('--- context: Reduce fraction ---')
-          for m in list(re.finditer(r'Reduce the following fraction', text))[:3]:
-              print(text[max(0,m.start()-300):m.start()+300].replace(chr(10),' ')[:600])
-              print('===')
-          print('--- context: 125/1000 or 1000 125 ---')
-          for pat in ['125/1000', '1000 125', '125 1000']:
-              idx = text.find(pat)
-              print(pat, 'found at', idx)
-              if idx >= 0:
-                  print(text[max(0,idx-200):idx+200].replace(chr(10),' ')[:400])
-          print('--- cleanup/function hints ---')
-          for kw in ['fraction', 'cleanMath', 'cleanQuestion', 'fixMath', 'normalizeMath', 'sup(', 'superscript']:
-              hits = [m.start() for m in re.finditer(re.escape(kw), text, re.I)][:3]
-              print(kw, 'hits:', len(hits))
+          def dec(b):
+              raw = base64.b64decode(b)
+              for fn in (zlib.decompress, gzip.decompress):
+                  try: return fn(raw).decode('utf-8','ignore')
+                  except Exception: pass
+              return raw.decode('utf-8','ignore')
+          texts = []
+          for b in blobs:
+              t = dec(b)
+              if t not in texts: texts.append(t)
+          print('unique decoded texts:', [len(t) for t in texts])
+          data = max(texts, key=len)
+          js = min(texts, key=len)
+          print('--- JS blob head ---')
+          print(js[:400].replace(chr(10),' '))
+          print('--- JS lines with replace and math chars ---')
+          n=0
+          for line in js.splitlines():
+              if 'replace(' in line and any(c in line for c in ['10','^','x','/','sup','fraction','clean']):
+                  print(line.strip()[:300]); n+=1
+                  if n>=40: break
+          print('shown', n)
+          print('--- JS keyword contexts ---')
+          for kw in ['superscript','cleanMath','cleanText','formatMath','fraction','10^','\\^','\\u00d7']:
+              hits=[m.start() for m in re.finditer(re.escape(kw), js, re.I)][:3]
+              print(kw, len(hits))
               for h in hits[:2]:
-                  print('   ', text[max(0,h-120):h+220].replace(chr(10),' ')[:340])
-          print('--- pattern counts in decoded text ---')
-          pats = {
-            'slash fraction digit/digit': r'\d+\s*/\s*\d+',
-            'caret exponent': r'\^',
-            'x 10 exponent': r'[x\u00d7]\s*10\d',
-            '10^': r'10\^',
-            'sqrt': r'sqrt',
-            'backslash commands': r'\\[a-zA-Z]+',
-            'html tags': r'<(sup|sub|i|b|em|strong)>',
-            'digit digit (possible reversed fraction)': r'\b\d{2,}\s+\d{2,}\b',
-            'asterisk multiply': r'\d\s*\*\s*\d',
-            'double spaces': r'  ',
-          }
-          for label, pat in pats.items():
-              ms = list(re.finditer(pat, text))
-              print(label, ':', len(ms))
-              for m in ms[:5]:
-                  print('    ...', text[max(0,m.start()-80):m.start()+80].replace(chr(10),' ')[:170])
+                  print('   ', js[max(0,h-150):h+250].replace(chr(10),' ')[:400])
+          print('--- unicode superscript chars in data ---')
+          sup = '⁰¹²³⁴⁵⁶⁷⁸⁹⁻'
+          for c in sup:
+              print(repr(c), data.count(c))
+          print('--- all x10 exponent contexts ---')
+          for i,m in enumerate(re.finditer(r'[x\u00d7]\s*10\d+', data)):
+              print(i, data[max(0,m.start()-120):m.start()+120].replace(chr(10),' ')[:240])
+          print('--- caret contexts ---')
+          for m in re.finditer(r'\^', data):
+              print(data[max(0,m.start()-200):m.start()+200].replace(chr(10),' ')[:400])
+              print('===')
+          print('--- garbled digit question ---')
+          idx = data.find('2 4 3 10 10 10')
+          print('idx', idx)
+          if idx>=0: print(data[max(0,idx-500):idx+500].replace(chr(10),' '))
           PY
